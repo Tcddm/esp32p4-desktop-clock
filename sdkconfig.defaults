@@ -1,0 +1,9 @@
+# This file was generated using idf.py save-defconfig or menuconfig [D] key. It can be edited manually.
+# Espressif IoT Development Framework (ESP-IDF) 6.1.0 Project Minimal Configuration
+#
+# default:
+CONFIG_IDF_TARGET="esp32p4"
+CONFIG_ESPTOOLPY_NO_STUB=y
+CONFIG_ESPTOOLPY_BEFORE_NORESET=y
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=n
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

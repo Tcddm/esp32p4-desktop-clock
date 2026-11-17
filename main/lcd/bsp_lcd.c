@@ -1,0 +1,118 @@
+#include "bsp_lcd.h"
+#include "esp_log.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_st7796.h" 
+#include "esp_lcd_io_i80.h"
+#include "driver/gpio.h"
+
+#define PIN_NUM_LCD_BK 53
+#define PIN_NUM_LCD_RS 43 
+#define PIN_NUM_LCD_WR 44
+#define PIN_NUM_LCD_RST 8
+#define PIN_NUM_LCD_D0 45
+#define PIN_NUM_LCD_D1 46
+#define PIN_NUM_LCD_D2 47
+#define PIN_NUM_LCD_D3 48
+#define PIN_NUM_LCD_D4 49
+#define PIN_NUM_LCD_D5 50
+#define PIN_NUM_LCD_D6 51
+#define PIN_NUM_LCD_D7 52
+
+static const char *TAG="BSP_LCD";
+esp_lcd_panel_handle_t panel_handle=NULL;
+esp_lcd_panel_io_handle_t io_handle=NULL;
+
+static const st7796_lcd_init_cmd_t custom_cmd[]={
+    {0xf0,(uint8_t[]){0xc3},1,0},
+    {0xf0,(uint8_t[]){0x96},1,0},
+    {0x36,(uint8_t[]){0x48},1,0},
+    {0x3a,(uint8_t[]){0x55},1,0},
+    {0xb4,(uint8_t[]){0x01},1,0},
+    {0xb1,(uint8_t[]){0x80,0x10},2,0},
+    {0xb5,(uint8_t[]){0x1f,0x50,0x00,0x20},4,0},
+    {0xb6,(uint8_t[]){0x8a,0x07,0x3b},3,0},
+    {0xc0,(uint8_t[]){0x80,0x64},2,0},
+    {0xc1,(uint8_t[]){0x13},1,0},
+    {0xc2,(uint8_t[]){0xa7},1,0},
+    {0xc5,(uint8_t[]){0x09},1,0},
+    {0xe8,(uint8_t[]){0x40,0x8a,0x00,0x00,0x29,0x19,0xa5,0x33},8,0},
+    {0xe0,(uint8_t[]){0xf0,0x06,0x0b,0x07,0x06,0x05,0x2e,0x33,0x47,0x3a,0x17,0x16,0x2e,0x31},14,0},
+    {0xe1,(uint8_t[]){0xf0,0x09,0x0d,0x09,0x08,0x23,0x2e,0x33,0x46,0x38,0x13,0x13,0x2c,0x32},14,0},
+    {0xf0,(uint8_t[]){0x3c},1,0},
+    {0xf0,(uint8_t[]){0x69},1,0},
+    {0x35,(uint8_t[]){0x00},1,0},
+    {0x11,(uint8_t[]){},0,120},
+    {0x29,(uint8_t[]){},0,50},
+    {0x21,(uint8_t[]){},0,0},
+};
+
+esp_err_t bsp_lcd_init(void){
+
+     gpio_config_t bk_gpio_config={
+        .mode=GPIO_MODE_OUTPUT,
+        .pin_bit_mask= 1ULL << PIN_NUM_LCD_BK
+    };
+    ESP_ERROR_CHECK(gpio_config(&bk_gpio_config));
+
+    ESP_ERROR_CHECK(gpio_set_level(PIN_NUM_LCD_BK,1));
+
+    ESP_LOGI(TAG,"初始化I8080总线");
+    esp_lcd_i80_bus_handle_t i80_bus=NULL;
+    esp_lcd_i80_bus_config_t bus_config={
+        .clk_src=LCD_CLK_SRC_DEFAULT,
+        .dc_gpio_num=PIN_NUM_LCD_RS,
+        .wr_gpio_num=PIN_NUM_LCD_WR,
+        .data_gpio_nums={
+            PIN_NUM_LCD_D0,PIN_NUM_LCD_D1,PIN_NUM_LCD_D2,PIN_NUM_LCD_D3,
+            PIN_NUM_LCD_D4,PIN_NUM_LCD_D5,PIN_NUM_LCD_D6,PIN_NUM_LCD_D7
+        },
+        .bus_width=8,
+        .max_transfer_bytes=BSP_LCD_H_RES*100*sizeof(uint16_t)
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_i80_bus(&bus_config,&i80_bus));
+
+    ESP_LOGI(TAG,"初始化面板IO");
+    esp_lcd_panel_io_i80_config_t io_config={
+        .cs_gpio_num=-1,
+        .pclk_hz=5*1000*1000,
+        .trans_queue_depth=10,
+        .dc_levels={
+            .dc_idle_level=0,
+            .dc_cmd_level=0,
+            .dc_dummy_level=0,
+            .dc_data_level=1,
+        },
+        .lcd_cmd_bits=8,
+        .lcd_param_bits=8,
+        .flags={
+            .swap_color_bytes=0
+        }
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i80(i80_bus,&io_config,&io_handle));
+
+    ESP_LOGI(TAG,"初始化ST7796驱动");
+    st7796_vendor_config_t vendor_config={
+        .init_cmds=custom_cmd,
+        .init_cmds_size=sizeof(custom_cmd) / sizeof(st7796_lcd_init_cmd_t),
+        .flags={
+            .use_mipi_interface=0
+        }
+    };
+    esp_lcd_panel_dev_config_t panel_config={
+        .reset_gpio_num=PIN_NUM_LCD_RST,
+        .rgb_ele_order=LCD_RGB_ELEMENT_ORDER_RGB,
+        .bits_per_pixel=16,
+        .vendor_config=&vendor_config
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_panel_st7796(io_handle,&panel_config,&panel_handle));
+
+    //初始化屏幕
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_handle));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(panel_handle));
+    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_handle,true));
+    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle,true));
+
+    ESP_LOGI(TAG,"LCD初始化完成");
+
+    return ESP_OK;
+}

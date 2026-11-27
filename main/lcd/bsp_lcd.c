@@ -23,9 +23,13 @@
 #define PIN_NUM_LCD_D6 51
 #define PIN_NUM_LCD_D7 52
 
-#define BSP_LCD_I80_PCLK_HZ (10 * 1000 * 1000)
+#define BSP_LCD_I80_PCLK_HZ (20 * 1000 * 1000)
 #define BSP_LCD_TEST_CHUNK_LINES 32
 #define BSP_LCD_CHECKER_SIZE 32
+
+#define BSP_LCD_SWAP_XY 1
+#define BSP_LCD_MIRROR_X 0
+#define BSP_LCD_MIRROR_Y 0
 
 #define BSP_LCD_COLOR_RGB565(r, g, b) \
     ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
@@ -124,7 +128,7 @@ esp_err_t bsp_lcd_init(void){
             PIN_NUM_LCD_D4,PIN_NUM_LCD_D5,PIN_NUM_LCD_D6,PIN_NUM_LCD_D7
         },
         .bus_width=8,
-        .max_transfer_bytes=BSP_LCD_H_RES*BSP_LCD_V_RES*sizeof(uint16_t)/8
+        .max_transfer_bytes=BSP_LCD_H_RES*BSP_LCD_V_RES*sizeof(uint16_t)
     };
     ESP_ERROR_CHECK(esp_lcd_new_i80_bus(&bus_config,&i80_bus));
 
@@ -174,6 +178,8 @@ esp_err_t bsp_lcd_init(void){
 
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_handle));
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel_handle));
+    ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel_handle,BSP_LCD_SWAP_XY));
+    ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel_handle,BSP_LCD_MIRROR_X,BSP_LCD_MIRROR_Y));
     ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel_handle,true));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_handle,true));
 
@@ -181,6 +187,43 @@ esp_err_t bsp_lcd_init(void){
     return ESP_OK;
 }
 
+esp_err_t bsp_lcd_draw_bitmap_async(int x_start,int y_start,
+                                    int x_end,int y_end,
+                                    const void *data){
+    if(panel_handle==NULL){
+        return ESP_ERR_INVALID_STATE;
+    }
+    return esp_lcd_panel_draw_bitmap(panel_handle,
+                                     x_start,y_start,
+                                     x_end,y_end,data);
+}
+
+esp_err_t bsp_lcd_wait_trans_done(uint32_t timeout_ms){
+    if(lcd_trans_done_sem==NULL){
+        return ESP_ERR_INVALID_STATE;
+    }
+    if(xSemaphoreTake(lcd_trans_done_sem,pdMS_TO_TICKS(timeout_ms))!=pdTRUE){
+        return ESP_ERR_TIMEOUT;
+    }
+    return ESP_OK;
+}
+
+esp_err_t bsp_lcd_draw_bitmap_wait(int x_start,int y_start,
+                                   int x_end,int y_end,
+                                   const void *data,uint32_t timeout_ms){
+    if(panel_handle==NULL || lcd_trans_done_sem==NULL){
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    xSemaphoreTake(lcd_trans_done_sem,0);
+
+    esp_err_t ret=bsp_lcd_draw_bitmap_async(x_start,y_start,x_end,y_end,data);
+    if(ret!=ESP_OK){
+        return ret;
+    }
+
+    return bsp_lcd_wait_trans_done(timeout_ms);
+}
 
 #if BSP_LCD_TEST
 static uint16_t *lcd_test_alloc_chunk(size_t lines){
@@ -189,20 +232,13 @@ static uint16_t *lcd_test_alloc_chunk(size_t lines){
 }
 
 static esp_err_t lcd_test_draw_chunk(int y_start,int y_end,const uint16_t *buf){
-    if(lcd_trans_done_sem){
-        xSemaphoreTake(lcd_trans_done_sem,0);
-    }
-    esp_err_t ret=esp_lcd_panel_draw_bitmap(panel_handle,0,y_start,BSP_LCD_H_RES,y_end,buf);
+    esp_err_t ret=bsp_lcd_draw_bitmap_wait(0,y_start,
+                                            BSP_LCD_H_RES,y_end,
+                                            buf,1000);
     if(ret!=ESP_OK){
         ESP_LOGE(TAG,"绘制失败: %s",esp_err_to_name(ret));
-        return ret;
     }
-    if(lcd_trans_done_sem){
-        if(xSemaphoreTake(lcd_trans_done_sem,pdMS_TO_TICKS(1000))!=pdTRUE){
-            ESP_LOGW(TAG,"等待LCD数据传输超时");
-        }
-    }
-    return ESP_OK;
+    return ret;
 }
 
 static esp_err_t lcd_test_render_rows(void (*paint)(uint16_t *buf,int y,int rows)){

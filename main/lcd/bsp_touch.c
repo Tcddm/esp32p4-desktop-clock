@@ -14,6 +14,12 @@ esp_lcd_touch_handle_t tp_handle=NULL;
 #define TOUCH_RST_GPIO 1
 #define TOUCH_INT_GPIO 2
 
+#define TOUCH_RAW_X_MAX 320
+#define TOUCH_RAW_Y_MAX 480
+#define TOUCH_SWAP_XY 1
+#define TOUCH_MIRROR_X 1
+#define TOUCH_MIRROR_Y 0
+
 //不知为什么无法通过驱动正确初始化GT911，由程序接管
 esp_err_t bsp_touch_init(void){
     ESP_LOGI(TAG,"初始化触摸i2c1");
@@ -75,8 +81,8 @@ esp_err_t bsp_touch_init(void){
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c_bus_handle, &tp_io_config, &tp_io_handle));
 
     esp_lcd_touch_config_t tp_cfg={
-        .x_max=BSP_LCD_H_RES,
-        .y_max=BSP_LCD_V_RES,
+        .x_max=TOUCH_RAW_X_MAX,
+        .y_max=TOUCH_RAW_Y_MAX,
         .rst_gpio_num=-1,
         .int_gpio_num=TOUCH_INT_GPIO,
         .levels={
@@ -84,9 +90,9 @@ esp_err_t bsp_touch_init(void){
             .interrupt=0,
         },
         .flags={
-            .swap_xy=0,
-            .mirror_x=0,
-            .mirror_y=0,
+            .swap_xy=TOUCH_SWAP_XY,
+            .mirror_x=TOUCH_MIRROR_X,
+            .mirror_y=TOUCH_MIRROR_Y,
         },
     };
     

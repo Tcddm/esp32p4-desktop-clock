@@ -6,8 +6,18 @@
 #include "lcd/bsp_touch.h"
 #include "sd/bsp_sd.h"
 #include "lvgl/bsp_lvgl.h"
+#include "clockui/ui_main.h"
 
 static const char *TAG="MAIN";
+
+static esp_err_t start_ui(void){
+    if(!bsp_lvgl_lock()){
+        return ESP_ERR_INVALID_STATE;
+    }
+    ui_start();
+    bsp_lvgl_unlock();
+    return ESP_OK;
+}
 
 void app_main(void){
     
@@ -20,10 +30,11 @@ void app_main(void){
     
     bsp_touch_init();
 
-    ESP_ERROR_CHECK(bsp_lvgl_init());
-    ESP_ERROR_CHECK(bsp_lvgl_start_music_demo());
-
     ESP_LOGI(TAG,"BSP完成");
+
+    ESP_ERROR_CHECK(bsp_lvgl_init());
+    ESP_ERROR_CHECK(start_ui());
+    
     while(1){
         vTaskDelay(pdMS_TO_TICKS(1000));
     }

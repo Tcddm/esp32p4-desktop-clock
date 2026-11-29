@@ -211,6 +211,19 @@ sdmmc_card_t *bsp_sd_get_card(void){
     return g_card;
 }
 
+bool bsp_sd_lock(uint32_t timeout_ms){
+    if(g_sd_lock==NULL){
+        return false;
+    }
+    return xSemaphoreTake(g_sd_lock,pdMS_TO_TICKS(timeout_ms))==pdTRUE;
+}
+
+void bsp_sd_unlock(void){
+    if(g_sd_lock!=NULL){
+        xSemaphoreGive(g_sd_lock);
+    }
+}
+
 static void bsp_sd_task(void *arg){
     (void)arg;
 

@@ -10,7 +10,6 @@
 #include "freertos/task.h"
 
 #include "lvgl.h"
-#include "lv_demos.h"
 
 
 #define LVGL_BUF_LINES 60
@@ -208,14 +207,5 @@ esp_err_t bsp_lvgl_init(void){
         return ESP_ERR_NO_MEM;
     }
 
-    return ESP_OK;
-}
-
-esp_err_t bsp_lvgl_start_music_demo(void){
-    if(!bsp_lvgl_lock()){
-        return ESP_ERR_INVALID_STATE;
-    }
-    lv_demo_music();
-    bsp_lvgl_unlock();
     return ESP_OK;
 }

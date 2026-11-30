@@ -1,4 +1,4 @@
-#include "music_page.h"
+﻿#include "music_page.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -6,17 +6,21 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "controller/music_ctrl.h"
+#include "parser/id3_parser.h"
 #include "lyrics/lyrics_engine.h"
 #include "lyrics/lyrics_render.h"
-#include "sd/bsp_sd.h"
+#include "player/music_player.h"
+#include "cover/cover_decode.h"
+#include "port/music_port.h"
 
 static const char *TAG = "LYRICS_PAGE";
 
 #define PAGE_W 480
 #define PAGE_H 320
 #define VIEW_Y 34
-#define VIEW_H 216
-#define BAR_Y 278
+#define VIEW_H 190
+#define CTRL_Y 236
+#define SLIDER_Y 286
 #define MIN_SCROLL_STEP 1
 
 #define DEMO_MP3_PATH "/sdcard/music/demo.mp3"
@@ -28,12 +32,12 @@ static volatile bool g_external_position_valid;
 static const char *DEMO_LRC =
     "[ti:P4 Lyrics Engine]\n"
     "[ar:Clock UI Demo]\n"
-    "[00:00.00]夜色温柔 星光落在窗台\n"
-    "[00:04.00]风把心事 轻轻吹开\n"
-    "[00:08.00]耳机里的旋律 慢慢流淌\n"
-    "[00:12.00]把这一刻 写成诗行\n"
-    "[00:16.00]就让时间 停在这画面\n"
-    "[00:20.00]陪你直到 天亮以前\n";
+    "[00:00.00]澶滆壊娓╂煍 鏄熷厜钀藉湪绐楀彴\n"
+    "[00:04.00]椋庢妸蹇冧簨 杞昏交鍚瑰紑\n"
+    "[00:08.00]鑰虫満閲岀殑鏃嬪緥 鎱㈡參娴佹穼\n"
+    "[00:12.00]鎶婅繖涓€鍒?鍐欐垚璇楄\n"
+    "[00:16.00]灏辫鏃堕棿 鍋滃湪杩欑敾闈n"
+    "[00:20.00]闄綘鐩村埌 澶╀寒浠ュ墠\n";
 
 typedef struct {
     lv_timer_t *timer;
@@ -43,10 +47,17 @@ typedef struct {
     lv_obj_t *content;
     lv_obj_t *focus;
     lv_obj_t *bar;
+    lv_obj_t *seek;
     lv_obj_t *time_label;
+    lv_obj_t *play_btn;
+    lv_obj_t *prev_btn;
+    lv_obj_t *next_btn;
     lv_font_t *ui_font;
     bool owns_ui_font;
+    bool use_player;
+    bool seeking;
     music_info_t *info;
+    cover_image_t cover;
     lyrics_renderer_t *renderer;
     lyrics_style_t style;
     int count;
@@ -147,6 +158,9 @@ static void demo_back_cb(lv_event_t *event)
         lv_timer_del(ctx->timer);
         ctx->timer = NULL;
     }
+    if(ctx->use_player) {
+        music_player_stop();
+    }
     lv_scr_load_anim(ctx->back_screen, LV_SCR_LOAD_ANIM_MOVE_RIGHT, 260, 0, true);
 }
 
@@ -162,6 +176,11 @@ static void demo_delete_cb(lv_event_t *event)
         ctx->timer = NULL;
     }
 
+    if(ctx->use_player) {
+        music_player_stop();
+    }
+
+    cover_image_free(&ctx->cover);
     lyrics_renderer_destroy(ctx->renderer);
     if(ctx->info != NULL) {
         music_info_free(ctx->info);
@@ -278,20 +297,96 @@ static lv_obj_t *create_line_widget(demo_ctx_t *ctx, int index)
     return line;
 }
 
+static void seek_pressed_cb(lv_event_t *event)
+{
+    demo_ctx_t *ctx = (demo_ctx_t *)lv_event_get_user_data(event);
+    ctx->seeking = true;
+}
+
+static void seek_released_cb(lv_event_t *event)
+{
+    demo_ctx_t *ctx = (demo_ctx_t *)lv_event_get_user_data(event);
+    ctx->seeking = false;
+    if(ctx->use_player && ctx->duration_ms > 0) {
+        uint32_t ms = (uint32_t)(((uint64_t)lv_slider_get_value(ctx->seek) *
+                                  ctx->duration_ms) / 1000u);
+        music_player_seek(ms);
+    }
+}
+
+static void play_clicked_cb(lv_event_t *event)
+{
+    (void)event;
+    music_player_toggle_pause();
+}
+
+static void prev_clicked_cb(lv_event_t *event)
+{
+    (void)event;
+    music_player_prev();
+}
+
+static void next_clicked_cb(lv_event_t *event)
+{
+    (void)event;
+    music_player_next();
+}
+
+static lv_obj_t *create_ctrl_button(lv_obj_t *parent, lv_coord_t x, lv_coord_t y,
+                                    lv_coord_t w, lv_coord_t h, const char *text)
+{
+    lv_obj_t *btn = lv_btn_create(parent);
+    lv_obj_set_size(btn, w, h);
+    lv_obj_set_pos(btn, x, y);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x22314a), 0);
+    lv_obj_set_style_radius(btn, 8, 0);
+
+    lv_obj_t *label = lv_label_create(btn);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
+    lv_obj_center(label);
+    return btn;
+}
+
+static void build_cover(demo_ctx_t *ctx)
+{
+    return;
+    if(ctx->info->cover.data == NULL || ctx->info->cover.size == 0) {
+        return;
+    }
+    if(cover_decode_image(ctx->info->cover.data, ctx->info->cover.size, &ctx->cover) != ESP_OK) {
+        return;
+    }
+
+    lv_obj_t *clip = create_plain_obj(ctx->screen);
+    lv_obj_set_size(clip, 72, 72);
+    lv_obj_set_pos(clip, 8, 2);
+    lv_obj_set_style_radius(clip, 8, 0);
+    lv_obj_set_style_clip_corner(clip, true, 0);
+
+    lv_obj_t *img = lv_img_create(clip);
+    lv_img_set_src(img, &ctx->cover.img);
+    lv_obj_set_size(img, 72, 72);
+    lv_img_set_zoom(img, (uint16_t)((uint32_t)72 * 256u / ctx->cover.width));
+    lv_img_set_pivot(img, 0, 0);
+    lv_obj_center(img);
+}
+
 static void build_page(demo_ctx_t *ctx)
 {
     ctx->screen = create_root_screen();
 
     add_back_button(ctx->screen, demo_back_cb, ctx);
+    build_cover(ctx);
 
     lv_obj_t *title = lv_label_create(ctx->screen);
     lv_label_set_text(title, (ctx->info->title != NULL) ? ctx->info->title : "Lyrics");
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(title, PAGE_W - 90);
+    lv_obj_set_width(title, PAGE_W - 120);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(0x90a4ae), 0);
     lv_obj_set_style_text_font(title, ctx->ui_font, 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 34, 8);
 
     ctx->viewport = create_plain_obj(ctx->screen);
     lv_obj_set_pos(ctx->viewport, 0, VIEW_Y);
@@ -312,21 +407,32 @@ static void build_page(demo_ctx_t *ctx)
         create_line_widget(ctx, i);
     }
 
-    ctx->bar = lv_bar_create(ctx->screen);
-    lv_obj_set_size(ctx->bar, PAGE_W - 120, 6);
-    lv_obj_align(ctx->bar, LV_ALIGN_BOTTOM_LEFT, 20, -20);
-    lv_bar_set_range(ctx->bar, 0, 1000);
-    lv_bar_set_value(ctx->bar, 0, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(0x1d2b3a), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(ctx->bar, ctx->style.color_highlight, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(ctx->bar, 3, LV_PART_MAIN);
-    lv_obj_set_style_radius(ctx->bar, 3, LV_PART_INDICATOR);
+    ctx->prev_btn = create_ctrl_button(ctx->screen, 16, CTRL_Y, 40, 34, "|<");
+    ctx->play_btn = create_ctrl_button(ctx->screen, 62, CTRL_Y - 4, 56, 42, "Play");
+    ctx->next_btn = create_ctrl_button(ctx->screen, 124, CTRL_Y, 40, 34, ">|");
+    lv_obj_add_event_cb(ctx->prev_btn, prev_clicked_cb, LV_EVENT_CLICKED, ctx);
+    lv_obj_add_event_cb(ctx->play_btn, play_clicked_cb, LV_EVENT_CLICKED, ctx);
+    lv_obj_add_event_cb(ctx->next_btn, next_clicked_cb, LV_EVENT_CLICKED, ctx);
+
+    ctx->seek = lv_slider_create(ctx->screen);
+    lv_obj_set_size(ctx->seek, 320, 8);
+    lv_obj_set_pos(ctx->seek, 16, SLIDER_Y);
+    lv_slider_set_range(ctx->seek, 0, 1000);
+    lv_slider_set_value(ctx->seek, 0, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(ctx->seek, lv_color_hex(0x1d2b3a), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(ctx->seek, ctx->style.color_highlight, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(ctx->seek, ctx->style.color_highlight, LV_PART_KNOB);
+    lv_obj_add_event_cb(ctx->seek, seek_pressed_cb, LV_EVENT_PRESSED, ctx);
+    lv_obj_add_event_cb(ctx->seek, seek_released_cb, LV_EVENT_RELEASED, ctx);
+    lv_obj_add_event_cb(ctx->seek, seek_released_cb, LV_EVENT_PRESS_LOST, ctx);
 
     ctx->time_label = lv_label_create(ctx->screen);
     lv_label_set_text(ctx->time_label, "0:00 / 0:00");
     lv_obj_set_style_text_font(ctx->time_label, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(ctx->time_label, lv_color_hex(0x90a4ae), 0);
-    lv_obj_align(ctx->time_label, LV_ALIGN_BOTTOM_RIGHT, -20, -14);
+    lv_obj_set_style_text_align(ctx->time_label, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_width(ctx->time_label, 124);
+    lv_obj_set_pos(ctx->time_label, 344, 284);
 
     lv_obj_add_event_cb(ctx->screen, demo_delete_cb, LV_EVENT_DELETE, ctx);
 }
@@ -341,7 +447,24 @@ static void tick_cb(lv_timer_t *timer)
     uint32_t total = ctx->duration_ms;
     uint32_t pos;
 
-    if(g_external_position_valid) {
+    if(ctx->use_player) {
+        pos = music_player_position_ms();
+        uint32_t player_duration = music_player_duration_ms();
+        if(player_duration > 0) {
+            total = player_duration;
+        }
+        if(ctx->play_btn != NULL) {
+            lv_obj_t *play_label = lv_obj_get_child(ctx->play_btn, 0);
+            if(play_label != NULL) {
+                const char *text = (music_player_state() == MUSIC_PLAYER_PLAYING)
+                                   ? "Pause" : "Play";
+                if(strcmp(lv_label_get_text(play_label), text) != 0) {
+                    lv_label_set_text(play_label, text);
+                }
+            }
+        }
+    }
+    else if(g_external_position_valid) {
         pos = g_external_position_ms;
     }
     else {
@@ -443,13 +566,155 @@ static void tick_cb(lv_timer_t *timer)
             permille = 1000;
         }
     }
-    lv_bar_set_value(ctx->bar, (int32_t)permille, LV_ANIM_OFF);
+    if(ctx->seek != NULL && !ctx->seeking) {
+        lv_slider_set_value(ctx->seek, (int32_t)permille, LV_ANIM_OFF);
+    }
 
     uint32_t cur_s = pos / 1000u;
     uint32_t tot_s = total / 1000u;
     lv_label_set_text_fmt(ctx->time_label, "%u:%02u / %u:%02u",
                           (unsigned)(cur_s / 60u), (unsigned)(cur_s % 60u),
                           (unsigned)(tot_s / 60u), (unsigned)(tot_s % 60u));
+}
+
+typedef struct {
+    lv_obj_t *screen;
+    lv_obj_t *back_screen;
+    music_info_t *info;
+    cover_image_t cover;
+    lv_font_t *ui_font;
+    bool owns_ui_font;
+    char *path;
+    lv_obj_t *play_label;
+} info_ctx_t;
+
+static void info_delete_cb(lv_event_t *event)
+{
+    info_ctx_t *ctx = (info_ctx_t *)lv_event_get_user_data(event);
+    if(ctx == NULL) {
+        return;
+    }
+    music_player_stop();
+    cover_image_free(&ctx->cover);
+    if(ctx->owns_ui_font && ctx->ui_font != NULL) {
+        lv_tiny_ttf_destroy(ctx->ui_font);
+    }
+    if(ctx->info != NULL) {
+        music_info_free(ctx->info);
+        free(ctx->info);
+    }
+    free(ctx->path);
+    free(ctx);
+}
+
+static void info_play_cb(lv_event_t *event)
+{
+    info_ctx_t *ctx = (info_ctx_t *)lv_event_get_user_data(event);
+    if(ctx == NULL || ctx->path == NULL) {
+        return;
+    }
+    const char *paths[1] = { ctx->path };
+    music_player_set_playlist(paths, 1);
+    if(music_player_play(ctx->path) == ESP_OK) {
+        if(ctx->play_label != NULL) {
+            lv_label_set_text(ctx->play_label, "Playing");
+        }
+    }
+}
+
+static void build_info_page(const char *path, music_info_t *info,
+                            const void *ttf_data, size_t ttf_size, lv_obj_t *back_screen)
+{
+    info_ctx_t *ctx = (info_ctx_t *)calloc(1, sizeof(*ctx));
+    if(ctx == NULL) {
+        music_info_free(info);
+        free(info);
+        show_error_screen(back_screen, "Lyrics unavailable\nout of memory");
+        return;
+    }
+
+    ctx->info = info;
+    ctx->back_screen = back_screen;
+    ctx->path = strdup(path);
+    ctx->ui_font = lv_tiny_ttf_create_data_ex(ttf_data, ttf_size, 16, 32 * 1024);
+    ctx->owns_ui_font = true;
+    if(ctx->ui_font == NULL) {
+        ctx->ui_font = (lv_font_t *)&lv_font_montserrat_16;
+        ctx->owns_ui_font = false;
+    }
+
+    ctx->screen = create_root_screen();
+    add_back_button(ctx->screen, simple_back_cb, back_screen);
+
+    if(info->cover.data != NULL && info->cover.size > 0 &&
+       cover_decode_image(info->cover.data, info->cover.size, &ctx->cover) == ESP_OK) {
+        lv_obj_t *clip = create_plain_obj(ctx->screen);
+        lv_obj_set_size(clip, 200, 200);
+        lv_obj_set_pos(clip, 16, 52);
+        lv_obj_set_style_radius(clip, 12, 0);
+        lv_obj_set_style_clip_corner(clip, true, 0);
+
+        lv_obj_t *img = lv_img_create(clip);
+        lv_img_set_src(img, &ctx->cover.img);
+        lv_obj_set_size(img, 200, 200);
+        lv_img_set_zoom(img, (uint16_t)((uint32_t)200 * 256u / ctx->cover.width));
+        lv_img_set_pivot(img, 0, 0);
+        lv_obj_center(img);
+    }
+    else {
+        lv_obj_t *ph = create_plain_obj(ctx->screen);
+        lv_obj_set_size(ph, 200, 200);
+        lv_obj_set_pos(ph, 16, 52);
+        lv_obj_set_style_radius(ph, 12, 0);
+        lv_obj_set_style_bg_color(ph, lv_color_hex(0x1d2b3a), 0);
+        lv_obj_set_style_bg_opa(ph, LV_OPA_COVER, 0);
+    }
+
+    lv_obj_t *title = lv_label_create(ctx->screen);
+    lv_label_set_text(title, (info->title != NULL) ? info->title : "Unknown");
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(title, 232);
+    lv_obj_set_pos(title, 232, 52);
+    lv_obj_set_style_text_color(title, lv_color_hex(0xf0e6d2), 0);
+    lv_obj_set_style_text_font(title, ctx->ui_font, 0);
+
+    lv_obj_t *artist = lv_label_create(ctx->screen);
+    lv_label_set_text(artist, (info->artist != NULL) ? info->artist : "");
+    lv_label_set_long_mode(artist, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(artist, 232);
+    lv_obj_set_pos(artist, 232, 84);
+    lv_obj_set_style_text_color(artist, lv_color_hex(0xb0bec5), 0);
+    lv_obj_set_style_text_font(artist, ctx->ui_font, 0);
+
+    lv_obj_t *album = lv_label_create(ctx->screen);
+    lv_label_set_text(album, (info->album != NULL) ? info->album : "");
+    lv_label_set_long_mode(album, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(album, 232);
+    lv_obj_set_pos(album, 232, 112);
+    lv_obj_set_style_text_color(album, lv_color_hex(0x90a4ae), 0);
+    lv_obj_set_style_text_font(album, ctx->ui_font, 0);
+
+    uint32_t duration_s = info->duration_ms / 1000u;
+    lv_obj_t *duration = lv_label_create(ctx->screen);
+    lv_label_set_text_fmt(duration, "%u:%02u", (unsigned)(duration_s / 60u),
+                          (unsigned)(duration_s % 60u));
+    lv_obj_set_pos(duration, 232, 140);
+    lv_obj_set_style_text_color(duration, lv_color_hex(0x90a4ae), 0);
+    lv_obj_set_style_text_font(duration, &lv_font_montserrat_14, 0);
+
+    lv_obj_t *play = lv_btn_create(ctx->screen);
+    lv_obj_set_size(play, 120, 44);
+    lv_obj_set_pos(play, 232, 190);
+    lv_obj_set_style_bg_color(play, lv_color_hex(0x2a3a55), 0);
+    lv_obj_set_style_radius(play, 10, 0);
+    ctx->play_label = lv_label_create(play);
+    lv_label_set_text(ctx->play_label, "Play");
+    lv_obj_set_style_text_font(ctx->play_label, &lv_font_montserrat_16, 0);
+    lv_obj_center(ctx->play_label);
+    lv_obj_add_event_cb(play, info_play_cb, LV_EVENT_CLICKED, ctx);
+
+    lv_obj_add_event_cb(ctx->screen, info_delete_cb, LV_EVENT_DELETE, ctx);
+    lv_scr_load_anim(ctx->screen, LV_SCR_LOAD_ANIM_MOVE_LEFT, 300, 0, false);
 }
 
 static void demo_start_common(const char *mp3_path, const void *ttf_data, size_t ttf_size,
@@ -463,46 +728,45 @@ static void demo_start_common(const char *mp3_path, const void *ttf_data, size_t
     g_external_position_valid = false;
     g_external_position_ms = 0;
 
-    lyrics_style_t style;
-    lyrics_style_init(&style);
-
-    lyrics_renderer_t *renderer = lyrics_renderer_create_from_ttf(ttf_data, ttf_size, &style);
-    if(renderer == NULL) {
-        show_error_screen(back_screen, "Lyrics unavailable\nfont create failed");
-        return;
-    }
-
     music_info_t *info = (music_info_t *)calloc(1, sizeof(*info));
     if(info == NULL) {
-        lyrics_renderer_destroy(renderer);
         show_error_screen(back_screen, "Lyrics unavailable\nout of memory");
         return;
     }
     music_info_init(info);
 
     esp_err_t err = ESP_FAIL;
+    const char *play_path = NULL;
+    uint32_t load_flags = MUSIC_INFO_TAGS | MUSIC_INFO_COVER |
+                          MUSIC_INFO_DURATION | MUSIC_INFO_LYRICS;
 
     if(mp3_path != NULL) {
-        if(bsp_sd_is_mounted() && bsp_sd_lock(500)) {
-            err = music_info_load_file(MUSIC_MP3, mp3_path, info);
-            bsp_sd_unlock();
+        if(music_port_sd_ready() && music_port_sd_lock(500)) {
+            err = music_info_load_file_ex(MUSIC_MP3, mp3_path, load_flags, info);
+            music_port_sd_unlock();
+        }
+        if(err == ESP_OK && info->has_lyrics) {
+            play_path = mp3_path;
         }
     }
     else {
-        if(bsp_sd_is_mounted() && bsp_sd_lock(500)) {
-            err = music_info_load_file(MUSIC_MP3, DEMO_MP3_PATH, info);
-            if(err != ESP_OK || !info->has_lyrics) {
+        if(music_port_sd_ready() && music_port_sd_lock(500)) {
+            err = music_info_load_file_ex(MUSIC_MP3, DEMO_MP3_PATH, load_flags, info);
+            if(err == ESP_OK && info->has_lyrics) {
+                play_path = DEMO_MP3_PATH;
+            }
+            else {
                 music_info_reset(info);
-                err = lyrics_doc_load_file(&info->lyrics, DEMO_LRC_PATH);
+                err = id3_parser_lrc_load_file(&info->lyrics, DEMO_LRC_PATH);
                 if(err == ESP_OK && info->lyrics.count > 0) {
                     info->has_lyrics = true;
                 }
             }
-            bsp_sd_unlock();
+            music_port_sd_unlock();
         }
         if(err != ESP_OK || !info->has_lyrics) {
             music_info_reset(info);
-            err = lyrics_doc_parse(&info->lyrics, DEMO_LRC);
+            err = id3_parser_lrc_parse(&info->lyrics, DEMO_LRC);
             if(err == ESP_OK && info->lyrics.count > 0) {
                 info->has_lyrics = true;
             }
@@ -513,11 +777,27 @@ static void demo_start_common(const char *mp3_path, const void *ttf_data, size_t
     }
 
     if(err != ESP_OK || !info->has_lyrics || info->lyrics.count == 0) {
+        if(info->title != NULL || info->artist != NULL || info->album != NULL ||
+           info->cover.data != NULL || info->duration_ms > 0) {
+            const char *info_path = (mp3_path != NULL) ? mp3_path : DEMO_MP3_PATH;
+            build_info_page(info_path, info, ttf_data, ttf_size, back_screen);
+            return;
+        }
         ESP_LOGW(TAG, "no lyric lines: %s", esp_err_to_name(err));
         music_info_free(info);
         free(info);
-        lyrics_renderer_destroy(renderer);
         show_error_screen(back_screen, "Lyrics unavailable\nno lyric data");
+        return;
+    }
+
+    lyrics_style_t style;
+    lyrics_style_init(&style);
+
+    lyrics_renderer_t *renderer = lyrics_renderer_create_from_ttf(ttf_data, ttf_size, &style);
+    if(renderer == NULL) {
+        music_info_free(info);
+        free(info);
+        show_error_screen(back_screen, "Lyrics unavailable\nfont create failed");
         return;
     }
 
@@ -557,8 +837,13 @@ static void demo_start_common(const char *mp3_path, const void *ttf_data, size_t
     ctx->style = style;
     ctx->count = (int)info->lyrics.count;
     ctx->cur_line = -1;
-    ctx->duration_ms = (info->duration_ms > 0) ? info->duration_ms : 0;
-    ctx->loop = true;
+    uint32_t lyrics_duration = 0;
+    if(info->lyrics.count > 0) {
+        lyrics_duration = info->lyrics.lines[info->lyrics.count - 1].end_ms;
+    }
+    ctx->duration_ms = (info->duration_ms > 0) ? info->duration_ms : lyrics_duration;
+    ctx->use_player = (play_path != NULL);
+    ctx->loop = !ctx->use_player;
     ctx->start_us = esp_timer_get_time();
 
     ctx->line_obj = (lv_obj_t **)calloc((size_t)ctx->count, sizeof(lv_obj_t *));
@@ -611,6 +896,15 @@ static void demo_start_common(const char *mp3_path, const void *ttf_data, size_t
     ctx->timer = lv_timer_create(tick_cb, 33, ctx);
     if(ctx->timer == NULL) {
         ESP_LOGW(TAG, "create timer failed");
+    }
+
+    if(ctx->use_player && play_path != NULL) {
+        const char *paths[1] = { play_path };
+        music_player_set_playlist(paths, 1);
+        if(music_player_play(play_path) != ESP_OK) {
+            ctx->use_player = false;
+            ctx->loop = true;
+        }
     }
 }
 

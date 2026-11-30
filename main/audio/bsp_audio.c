@@ -23,14 +23,17 @@
 
 #define AUDIO_SAMPLE_RATE 44100
 #define AUDIO_TEST_CHUNK_FRAMES 256
-#define AUDIO_TEST_AMPLITUDE 30000
+#define AUDIO_TEST_AMPLITUDE 5000
 
 #define BSP_SD1_LDO_CHAN 4
 #define BSP_SD1_LDO_MV 3300
+#define BSP_AUDIO_DEFAULT_VOLUME 2
 
 static const char *TAG="BSP_AUDIO";
 static i2s_chan_handle_t tx_chan=NULL;
-static uint8_t g_volume=10;
+static uint8_t g_volume=BSP_AUDIO_DEFAULT_VOLUME;
+static int16_t *g_gain_buf=NULL;
+static size_t g_gain_samples=0;
 
 static esp_ldo_channel_handle_t g_sd1_ldo_chan=NULL;
 
@@ -63,11 +66,56 @@ void bsp_audio_ldo_init(void){
     dump_ldo_state("after");
 }
 
+static esp_err_t audio_gain_ensure(size_t samples){
+    if(samples<=g_gain_samples){
+        return ESP_OK;
+    }
+    int16_t *buf=(int16_t *)heap_caps_realloc(g_gain_buf,samples*sizeof(int16_t),
+                                              MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+    if(buf==NULL){
+        return ESP_ERR_NO_MEM;
+    }
+    g_gain_buf=buf;
+    g_gain_samples=samples;
+    return ESP_OK;
+}
+
 static esp_err_t audio_write(const void *data,size_t bytes){
+    const uint8_t *out=(const uint8_t *)data;
+
+    if(g_volume<100 && bytes>=2){
+        size_t samples=bytes/2;
+        esp_err_t gain_ret=audio_gain_ensure(samples);
+        if(gain_ret!=ESP_OK){
+            ESP_LOGE(TAG,"gain buffer alloc failed");
+            return gain_ret;
+        }
+
+        const int16_t *src=(const int16_t *)data;
+        int32_t vol=(int32_t)g_volume;
+
+        for(size_t i=0;i<samples;i++){
+            int32_t v=(int32_t)src[i]*vol/100;
+            if(v>32767){
+                v=32767;
+            }else if(v<-32768){
+                v=-32768;
+            }
+            g_gain_buf[i]=(int16_t)v;
+        }
+
+        size_t tail=bytes-samples*2;
+        if(tail){
+            memcpy((uint8_t *)g_gain_buf+samples*2,
+                   (const uint8_t *)data+samples*2,tail);
+        }
+        out=(const uint8_t *)g_gain_buf;
+    }
+
     size_t total=0;
     while(total<bytes){
         size_t written=0;
-        esp_err_t ret=i2s_channel_write(tx_chan,(const uint8_t*)data+total,bytes-total,&written,portMAX_DELAY);
+        esp_err_t ret=i2s_channel_write(tx_chan,out+total,bytes-total,&written,portMAX_DELAY);
         if(ret!=ESP_OK){
             ESP_LOGE(TAG,"i2s_channel_write失败: %s (已写 %u/%u 字节)",
                      esp_err_to_name(ret),(unsigned)total,(unsigned)bytes);

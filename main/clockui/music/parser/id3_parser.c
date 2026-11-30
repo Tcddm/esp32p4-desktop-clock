@@ -9,11 +9,14 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 
+#include "mpeg_frame.h"
+
 static const char *TAG="MP3_PARSER";
 
 #define ID3_MAX_TAG_BYTES (32u*1024u*1024u)
 #define ID3_MAX_FRAME_BYTES (8u*1024u*1024u)
 #define ID3_MAX_TEXT_BYTES (1024u*1024u)
+#define ID3_LRC_MAX_BYTES (2u*1024u*1024u)
 #define ID3_UNSYNCED_LINE_MS 5000
 #define ID3_MPEG_FRAME_MS_44K 26.122f
 
@@ -23,16 +26,6 @@ typedef struct{
     size_t cap;
     bool ok;
 } strbuf_t;
-
-typedef struct{
-    bool mpeg1;
-    uint32_t bitrate_bps;
-    uint32_t sample_rate;
-    uint8_t channels;
-    uint8_t channel_mode;
-    uint32_t samples_per_frame;
-    uint32_t frame_len;
-} mpeg_header_t;
 
 static void *id3_alloc(size_t size){
     void *p=heap_caps_malloc(size,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -287,13 +280,305 @@ static void sb_append(strbuf_t *sb,const char *s,size_t n){
     sb->buf[sb->len]='\0';
 }
 
+static char *id3_trim_dup(const char *s,size_t len){
+    while(len>0 && (s[0]==' ' || s[0]=='\t' || s[0]=='\r')){
+        s++;
+        len--;
+    }
+    while(len>0 && (s[len-1]==' ' || s[len-1]=='\t' || s[len-1]=='\r')){
+        len--;
+    }
+    return id3_strndup(s,len);
+}
+
+static bool id3_parse_time_tag(const char *s,size_t len,uint32_t *out_ms){
+    size_t i=0;
+    uint32_t minutes=0;
+    uint32_t seconds=0;
+    uint32_t frac=0;
+    uint32_t frac_digits=0;
+    bool has_digit=false;
+
+    while(i<len && isdigit((unsigned char)s[i])){
+        minutes=minutes*10+(uint32_t)(s[i]-'0');
+        i++;
+        has_digit=true;
+    }
+    if(!has_digit || i>=len || s[i]!=':'){
+        return false;
+    }
+    i++;
+
+    has_digit=false;
+    while(i<len && isdigit((unsigned char)s[i])){
+        seconds=seconds*10+(uint32_t)(s[i]-'0');
+        i++;
+        has_digit=true;
+    }
+    if(!has_digit){
+        return false;
+    }
+
+    if(i<len && (s[i]=='.' || s[i]==':')){
+        i++;
+        while(i<len && isdigit((unsigned char)s[i]) && frac_digits<3){
+            frac=frac*10+(uint32_t)(s[i]-'0');
+            frac_digits++;
+            i++;
+        }
+    }
+    while(frac_digits<3){
+        frac*=10;
+        frac_digits++;
+    }
+
+    *out_ms=minutes*60000u+seconds*1000u+frac;
+    return true;
+}
+
+static void id3_lrc_merge(lyrics_doc_t *doc){
+    if(doc==NULL || doc->count<2){
+        return;
+    }
+
+    size_t merged=0;
+    for(size_t r=0;r<doc->count;){
+        size_t e=r+1;
+        while(e<doc->count && doc->lines[e].start_ms==doc->lines[r].start_ms){
+            e++;
+        }
+
+        if(merged!=r){
+            doc->lines[merged]=doc->lines[r];
+        }
+
+        for(size_t k=r+1;k<e;k++){
+            char *extra=doc->lines[k].text;
+            doc->lines[k].text=NULL;
+            if(extra==NULL){
+                continue;
+            }
+            if(doc->lines[merged].translation==NULL){
+                doc->lines[merged].translation=extra;
+            }else{
+                size_t a=strlen(doc->lines[merged].translation);
+                size_t b=strlen(extra);
+                char *both=(char *)malloc(a+1+b+1);
+                if(both!=NULL){
+                    memcpy(both,doc->lines[merged].translation,a);
+                    both[a]=' ';
+                    memcpy(both+a+1,extra,b+1);
+                    free(doc->lines[merged].translation);
+                    doc->lines[merged].translation=both;
+                }
+                free(extra);
+            }
+        }
+
+        merged++;
+        r=e;
+    }
+    doc->count=merged;
+}
+
+esp_err_t id3_parser_lrc_parse(lyrics_doc_t *doc,const char *lrc_utf8){
+    if(doc==NULL || lrc_utf8==NULL){
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    lyrics_doc_free(doc);
+    lyrics_doc_init(doc);
+
+    const char *p=lrc_utf8;
+    if((unsigned char)p[0]==0xEF && (unsigned char)p[1]==0xBB &&
+       (unsigned char)p[2]==0xBF){
+        p+=3;
+    }
+
+    int32_t offset_ms=0;
+
+    while(*p!='\0'){
+        const char *eol=strchr(p,'\n');
+        if(eol==NULL){
+            eol=p+strlen(p);
+        }
+
+        const char *q=p;
+        uint32_t times[16];
+        int time_count=0;
+
+        while(q<eol && *q=='['){
+            const char *close=(const char *)memchr(q+1,']',(size_t)(eol-q-1));
+            if(close==NULL){
+                break;
+            }
+
+            size_t tag_len=(size_t)(close-q-1);
+            uint32_t t_ms=0;
+            if(id3_parse_time_tag(q+1,tag_len,&t_ms)){
+                if(time_count<16){
+                    times[time_count++]=t_ms;
+                }
+            }else{
+                const char *colon=(const char *)memchr(q+1,':',tag_len);
+                if(colon!=NULL){
+                    size_t name_len=(size_t)(colon-(q+1));
+                    if(name_len==6 && memcmp(q+1,"offset",6)==0){
+                        char tmp[32];
+                        size_t n=(size_t)(close-colon-1);
+                        if(n>sizeof(tmp)-1){
+                            n=sizeof(tmp)-1;
+                        }
+                        memcpy(tmp,colon+1,n);
+                        tmp[n]='\0';
+                        offset_ms=(int32_t)strtol(tmp,NULL,10);
+                    }
+                }
+            }
+            q=close+1;
+        }
+
+        char *text=id3_trim_dup(q,(size_t)(eol-q));
+        if(text==NULL){
+            lyrics_doc_free(doc);
+            return ESP_ERR_NO_MEM;
+        }
+
+        for(int i=0;i<time_count;i++){
+            esp_err_t err=lyrics_doc_append(doc,times[i],0,text,NULL);
+            if(err!=ESP_OK){
+                free(text);
+                lyrics_doc_free(doc);
+                return err;
+            }
+        }
+        free(text);
+
+        p=(*eol=='\n') ? eol+1 : eol;
+    }
+
+    if(doc->count==0){
+        lyrics_doc_free(doc);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    if(offset_ms!=0){
+        for(size_t i=0;i<doc->count;i++){
+            int64_t v=(int64_t)doc->lines[i].start_ms+offset_ms;
+            doc->lines[i].start_ms=(v<0) ? 0 : (uint32_t)v;
+        }
+    }
+
+    lyrics_doc_sort(doc);
+    id3_lrc_merge(doc);
+    lyrics_doc_finalize(doc);
+    return ESP_OK;
+}
+
+esp_err_t id3_parser_plain_parse(lyrics_doc_t *doc,const char *text,uint32_t line_ms){
+    if(doc==NULL || text==NULL){
+        return ESP_ERR_INVALID_ARG;
+    }
+    if(line_ms==0){
+        line_ms=ID3_UNSYNCED_LINE_MS;
+    }
+
+    lyrics_doc_free(doc);
+    lyrics_doc_init(doc);
+
+    const char *p=text;
+    if((unsigned char)p[0]==0xEF && (unsigned char)p[1]==0xBB &&
+       (unsigned char)p[2]==0xBF){
+        p+=3;
+    }
+
+    uint32_t index=0;
+    while(*p!='\0'){
+        const char *eol=strchr(p,'\n');
+        if(eol==NULL){
+            eol=p+strlen(p);
+        }
+
+        char *line=id3_trim_dup(p,(size_t)(eol-p));
+        if(line==NULL){
+            lyrics_doc_free(doc);
+            return ESP_ERR_NO_MEM;
+        }
+
+        if(line[0]!='\0'){
+            uint32_t start=(uint32_t)((uint64_t)index*line_ms);
+            esp_err_t err=lyrics_doc_append(doc,start,start+line_ms,line,NULL);
+            if(err!=ESP_OK){
+                free(line);
+                lyrics_doc_free(doc);
+                return err;
+            }
+            index++;
+        }
+        free(line);
+
+        p=(*eol=='\n') ? eol+1 : eol;
+    }
+
+    if(doc->count==0){
+        lyrics_doc_free(doc);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    lyrics_doc_finalize(doc);
+    return ESP_OK;
+}
+
+esp_err_t id3_parser_lrc_load_file(lyrics_doc_t *doc,const char *path){
+    if(doc==NULL || path==NULL){
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    FILE *fp=fopen(path,"rb");
+    if(fp==NULL){
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    if(fseek(fp,0,SEEK_END)!=0){
+        fclose(fp);
+        return ESP_FAIL;
+    }
+    long size=ftell(fp);
+    if(size<=0 || size>(long)ID3_LRC_MAX_BYTES){
+        fclose(fp);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if(fseek(fp,0,SEEK_SET)!=0){
+        fclose(fp);
+        return ESP_FAIL;
+    }
+
+    char *buf=(char *)malloc((size_t)size+1);
+    if(buf==NULL){
+        fclose(fp);
+        return ESP_ERR_NO_MEM;
+    }
+
+    size_t rd=fread(buf,1,(size_t)size,fp);
+    fclose(fp);
+    if(rd!=(size_t)size){
+        free(buf);
+        return ESP_FAIL;
+    }
+    buf[size]='\0';
+
+    esp_err_t err=id3_parser_lrc_parse(doc,buf);
+    free(buf);
+    return err;
+}
+
 static esp_err_t doc_from_text(music_info_t *info,const char *text){
     if(text==NULL){
         return ESP_ERR_INVALID_ARG;
     }
 
     lyrics_doc_t *doc=&info->lyrics;
-    esp_err_t err=lyrics_doc_parse(doc,text);
+    esp_err_t err=id3_parser_lrc_parse(doc,text);
     if(err==ESP_OK && doc->count>0){
         info->has_lyrics=true;
         return ESP_OK;
@@ -301,7 +586,7 @@ static esp_err_t doc_from_text(music_info_t *info,const char *text){
 
     lyrics_doc_free(doc);
     lyrics_doc_init(doc);
-    err=lyrics_doc_from_plain_text(doc,text,ID3_UNSYNCED_LINE_MS);
+    err=id3_parser_plain_parse(doc,text,ID3_UNSYNCED_LINE_MS);
     if(err==ESP_OK && doc->count>0){
         info->has_lyrics=true;
     }
@@ -469,7 +754,7 @@ static esp_err_t parse_sylt(music_info_t *info,const uint8_t *data,size_t len){
         return ESP_ERR_NOT_FOUND;
     }
 
-    esp_err_t err=lyrics_doc_parse(&info->lyrics,sb.buf);
+    esp_err_t err=id3_parser_lrc_parse(&info->lyrics,sb.buf);
     if(err==ESP_OK && info->lyrics.count>0){
         info->has_lyrics=true;
     }
@@ -603,14 +888,27 @@ static esp_err_t parse_pic(music_info_t *info,const uint8_t *data,size_t len){
     return store_cover(info,p,rem,mime,strlen(mime),picture_type);
 }
 
-static bool id3_frame_wanted(const char *id){
-    return (strcmp(id,"TIT2")==0) || (strcmp(id,"TT2")==0) ||
+static bool id3_frame_wanted(const char *id,uint32_t info_flags){
+    if(info_flags & MUSIC_INFO_TAGS){
+        if((strcmp(id,"TIT2")==0) || (strcmp(id,"TT2")==0) ||
            (strcmp(id,"TPE1")==0) || (strcmp(id,"TP1")==0) ||
-           (strcmp(id,"TALB")==0) || (strcmp(id,"TAL")==0) ||
-           (strcmp(id,"USLT")==0) || (strcmp(id,"ULT")==0) ||
+           (strcmp(id,"TALB")==0) || (strcmp(id,"TAL")==0)){
+            return true;
+        }
+    }
+    if(info_flags & MUSIC_INFO_LYRICS){
+        if((strcmp(id,"USLT")==0) || (strcmp(id,"ULT")==0) ||
            (strcmp(id,"SYLT")==0) || (strcmp(id,"SLT")==0) ||
-           (strcmp(id,"TXXX")==0) || (strcmp(id,"TXX")==0) ||
-           (strcmp(id,"APIC")==0) || (strcmp(id,"PIC")==0);
+           (strcmp(id,"TXXX")==0) || (strcmp(id,"TXX")==0)){
+            return true;
+        }
+    }
+    if(info_flags & MUSIC_INFO_COVER){
+        if((strcmp(id,"APIC")==0) || (strcmp(id,"PIC")==0)){
+            return true;
+        }
+    }
+    return false;
 }
 
 static size_t id3_frame_limit(const char *id){
@@ -621,40 +919,44 @@ static size_t id3_frame_limit(const char *id){
 }
 
 static void id3_process_frame(const char *id,const uint8_t *data,size_t len,
-                              music_info_t *info){
+                              uint32_t info_flags,music_info_t *info){
     if((strcmp(id,"TIT2")==0) || (strcmp(id,"TT2")==0)){
-        if(info->title==NULL){
+        if((info_flags & MUSIC_INFO_TAGS) && info->title==NULL){
             info->title=id3_decode_text_frame(data,len);
         }
     }else if((strcmp(id,"TPE1")==0) || (strcmp(id,"TP1")==0)){
-        if(info->artist==NULL){
+        if((info_flags & MUSIC_INFO_TAGS) && info->artist==NULL){
             info->artist=id3_decode_text_frame(data,len);
         }
     }else if((strcmp(id,"TALB")==0) || (strcmp(id,"TAL")==0)){
-        if(info->album==NULL){
+        if((info_flags & MUSIC_INFO_TAGS) && info->album==NULL){
             info->album=id3_decode_text_frame(data,len);
         }
     }else if((strcmp(id,"USLT")==0) || (strcmp(id,"ULT")==0)){
-        if(!info->has_lyrics){
+        if((info_flags & MUSIC_INFO_LYRICS) && !info->has_lyrics){
             parse_uslt(info,data,len);
         }
     }else if((strcmp(id,"SYLT")==0) || (strcmp(id,"SLT")==0)){
-        if(!info->has_lyrics){
+        if((info_flags & MUSIC_INFO_LYRICS) && !info->has_lyrics){
             parse_sylt(info,data,len);
         }
     }else if((strcmp(id,"TXXX")==0) || (strcmp(id,"TXX")==0)){
-        if(!info->has_lyrics){
+        if((info_flags & MUSIC_INFO_LYRICS) && !info->has_lyrics){
             parse_txxx(info,data,len);
         }
     }else if(strcmp(id,"APIC")==0){
-        parse_apic(info,data,len);
+        if(info_flags & MUSIC_INFO_COVER){
+            parse_apic(info,data,len);
+        }
     }else if(strcmp(id,"PIC")==0){
-        parse_pic(info,data,len);
+        if(info_flags & MUSIC_INFO_COVER){
+            parse_pic(info,data,len);
+        }
     }
 }
 
 static esp_err_t id3_parse_memory(uint8_t *body,size_t size,uint8_t version,
-                                  uint8_t flags,music_info_t *info){
+                                  uint8_t flags,uint32_t info_flags,music_info_t *info){
     if(version<4 && (flags & 0x80)){
         id3_deunsync_inplace(body,&size);
     }
@@ -748,8 +1050,8 @@ static esp_err_t id3_parse_memory(uint8_t *body,size_t size,uint8_t version,
                 }
             }
 
-            if(id3_frame_wanted(id)){
-                id3_process_frame(id,payload,plen,info);
+            if(id3_frame_wanted(id,info_flags)){
+                id3_process_frame(id,payload,plen,info_flags,info);
             }
         }
 
@@ -760,7 +1062,8 @@ static esp_err_t id3_parse_memory(uint8_t *body,size_t size,uint8_t version,
 }
 
 static esp_err_t id3_parse_file_stream(FILE *fp,uint32_t tag_size,uint8_t version,
-                                       uint8_t flags,music_info_t *info){
+                                       uint8_t flags,uint32_t info_flags,
+                                       music_info_t *info){
     size_t remaining=tag_size;
 
     if(version==3 && (flags & 0x40)){
@@ -849,7 +1152,7 @@ static esp_err_t id3_parse_file_stream(FILE *fp,uint32_t tag_size,uint8_t versio
             }
         }
 
-        bool wanted=id3_frame_wanted(id);
+        bool wanted=id3_frame_wanted(id,info_flags);
         size_t limit=id3_frame_limit(id);
 
         if(!skip && wanted && payload_off<=frame_size && frame_size<=limit){
@@ -878,7 +1181,7 @@ static esp_err_t id3_parse_file_stream(FILE *fp,uint32_t tag_size,uint8_t versio
                     }
                 }
 
-                id3_process_frame(id,payload,plen,info);
+                id3_process_frame(id,payload,plen,info_flags,info);
                 free(data);
             }
         }else{
@@ -894,7 +1197,7 @@ static esp_err_t id3_parse_file_stream(FILE *fp,uint32_t tag_size,uint8_t versio
 }
 
 static esp_err_t id3_parse_file(FILE *fp,uint32_t tag_size,uint8_t version,
-                                uint8_t flags,music_info_t *info){
+                                uint8_t flags,uint32_t info_flags,music_info_t *info){
     if(tag_size>ID3_MAX_TAG_BYTES){
         return ESP_ERR_INVALID_SIZE;
     }
@@ -908,69 +1211,12 @@ static esp_err_t id3_parse_file(FILE *fp,uint32_t tag_size,uint8_t version,
             free(body);
             return ESP_FAIL;
         }
-        esp_err_t err=id3_parse_memory(body,tag_size,version,flags,info);
+        esp_err_t err=id3_parse_memory(body,tag_size,version,flags,info_flags,info);
         free(body);
         return err;
     }
 
-    return id3_parse_file_stream(fp,tag_size,version,flags,info);
-}
-
-static bool mpeg_parse_header(const uint8_t *b,mpeg_header_t *out){
-    if(b[0]!=0xFF || (b[1] & 0xE0)!=0xE0){
-        return false;
-    }
-
-    uint8_t version_id=(b[1] >> 3) & 0x03;
-    uint8_t layer_id=(b[1] >> 1) & 0x03;
-    uint8_t bitrate_idx=(b[2] >> 4) & 0x0F;
-    uint8_t sample_rate_idx=(b[2] >> 2) & 0x03;
-    uint8_t padding=(b[2] >> 1) & 0x01;
-    uint8_t channel_mode=(b[3] >> 6) & 0x03;
-
-    if(version_id==1 || layer_id!=1 || bitrate_idx==0 || bitrate_idx==15 ||
-       sample_rate_idx==3){
-        return false;
-    }
-
-    static const uint16_t bitrate_mpeg1[16] ={
-        0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0
-    };
-    static const uint16_t bitrate_mpeg2[16] ={
-        0,8,16,24,32,40,48,56,64,80,96,112,128,144,160,0
-    };
-    static const uint32_t sample_rate_mpeg1[3] ={44100,48000,32000};
-    static const uint32_t sample_rate_mpeg2[3] ={22050,24000,16000};
-    static const uint32_t sample_rate_mpeg25[3] ={11025,12000,8000};
-
-    bool mpeg1=(version_id==3);
-    uint16_t bitrate_kbps=mpeg1 ? bitrate_mpeg1[bitrate_idx]
-                                  : bitrate_mpeg2[bitrate_idx];
-    uint32_t sample_rate;
-    if(version_id==3){
-        sample_rate=sample_rate_mpeg1[sample_rate_idx];
-    }else if(version_id==2){
-        sample_rate=sample_rate_mpeg2[sample_rate_idx];
-    }else{
-        sample_rate=sample_rate_mpeg25[sample_rate_idx];
-    }
-
-    if(bitrate_kbps==0 || sample_rate==0){
-        return false;
-    }
-
-    uint32_t samples_per_frame=mpeg1 ? 1152 : 576;
-    uint32_t bitrate_bps=(uint32_t)bitrate_kbps*1000u;
-    uint32_t frame_len=((samples_per_frame/8u)*bitrate_bps)/sample_rate+padding;
-
-    out->mpeg1=mpeg1;
-    out->bitrate_bps=bitrate_bps;
-    out->sample_rate=sample_rate;
-    out->channels=(channel_mode==3) ? 1 : 2;
-    out->channel_mode=channel_mode;
-    out->samples_per_frame=samples_per_frame;
-    out->frame_len=frame_len;
-    return frame_len>=4;
+    return id3_parse_file_stream(fp,tag_size,version,flags,info_flags,info);
 }
 
 static bool mpeg_find_frame(FILE *fp,long start,long end,long *frame_pos,
@@ -1120,7 +1366,8 @@ static bool music_info_has_data(const music_info_t *info){
            info->album!=NULL || info->duration_ms>0 || info->cover.data!=NULL;
 }
 
-static esp_err_t mp3_load_file(music_parser *self,const char *path,music_info_t *info){
+static esp_err_t mp3_load_file(music_parser *self,const char *path,uint32_t info_flags,
+                               music_info_t *info){
     (void)self;
 
     if(path==NULL || info==NULL){
@@ -1176,15 +1423,24 @@ static esp_err_t mp3_load_file(music_parser *self,const char *path,music_info_t 
             return ESP_FAIL;
         }
 
-        id3_err=id3_parse_file(fp,tag_size,version,flags,info);
+        id3_err=id3_parse_file(fp,tag_size,version,flags,info_flags,info);
         audio_start=10+(long)tag_size;
     }else{
         audio_start=0;
+        if(fseek(fp,0,SEEK_SET)!=0){
+            fclose(fp);
+            return ESP_FAIL;
+        }
     }
 
     long tail=id3_find_id3v1(fp,file_size);
     long file_end=file_size-tail;
-    if(file_end>audio_start){
+    long audio_size=(file_end>audio_start) ? (file_end-audio_start) : 0;
+
+    info->audio_offset=(uint32_t)audio_start;
+    info->audio_size=(uint32_t)audio_size;
+
+    if(audio_size>0 && (info_flags & (MUSIC_INFO_DURATION|MUSIC_INFO_AUDIO_RANGE))){
         id3_parse_mpeg_info(fp,audio_start,file_end,info);
     }
 
@@ -1209,7 +1465,7 @@ static esp_err_t mp3_load_file(music_parser *self,const char *path,music_info_t 
 }
 
 static esp_err_t mp3_load_tag(music_parser *self,const uint8_t *tag,size_t tag_size,
-                              music_info_t *info){
+                              uint32_t info_flags,music_info_t *info){
     (void)self;
 
     if(tag==NULL || info==NULL || tag_size<10){
@@ -1241,7 +1497,7 @@ static esp_err_t mp3_load_tag(music_parser *self,const uint8_t *tag,size_t tag_s
     }
     memcpy(body,tag+10,body_size);
 
-    esp_err_t err=id3_parse_memory(body,body_size,version,flags,info);
+    esp_err_t err=id3_parse_memory(body,body_size,version,flags,info_flags,info);
     free(body);
 
     if(err==ESP_OK && music_info_has_data(info)){
@@ -1250,7 +1506,84 @@ static esp_err_t mp3_load_tag(music_parser *self,const uint8_t *tag,size_t tag_s
     return (err!=ESP_OK) ? err : ESP_ERR_NOT_FOUND;
 }
 
+static esp_err_t mp3_load_memory(music_parser *self,const uint8_t *data,size_t size,
+                                 uint32_t info_flags,music_info_t *info){
+    (void)self;
+
+    if(data==NULL || info==NULL || size<10){
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    music_info_reset(info);
+
+    uint32_t audio_offset=0;
+    esp_err_t id3_err=ESP_OK;
+
+    if(data[0]=='I' && data[1]=='D' && data[2]=='3'){
+        uint8_t version=data[3];
+        uint8_t flags=data[5];
+        uint32_t tag_size=id3_syncsafe32(data+6);
+
+        if(version<2 || version>4){
+            return ESP_ERR_INVALID_SIZE;
+        }
+        if(tag_size>ID3_MAX_TAG_BYTES || (size_t)tag_size+10>size){
+            return ESP_ERR_INVALID_SIZE;
+        }
+
+        uint8_t *body=(uint8_t *)id3_alloc(tag_size);
+        if(body==NULL){
+            return ESP_ERR_NO_MEM;
+        }
+        memcpy(body,data+10,tag_size);
+        id3_err=id3_parse_memory(body,tag_size,version,flags,info_flags,info);
+        free(body);
+        audio_offset=10+tag_size;
+    }
+
+    if(audio_offset>=size){
+        return (id3_err==ESP_OK && music_info_has_data(info)) ? ESP_OK : ESP_ERR_NOT_FOUND;
+    }
+
+    uint32_t audio_size=(uint32_t)(size-audio_offset);
+    if(audio_size>=128 && memcmp(data+size-128,"TAG",3)==0){
+        audio_size-=128;
+    }
+    info->audio_offset=audio_offset;
+    info->audio_size=audio_size;
+
+    if(info_flags & (MUSIC_INFO_DURATION|MUSIC_INFO_AUDIO_RANGE)){
+        mp3_index_t index;
+        mp3_index_init(&index);
+        esp_err_t idx_err=mp3_index_build(&index,data,size,audio_offset,audio_size);
+        if(idx_err==ESP_OK){
+            info->sample_rate=index.sample_rate;
+            info->channels=index.channels;
+            info->duration_ms=mp3_index_sample_to_ms(&index,index.total_samples);
+            if(info->duration_ms>0){
+                info->bitrate_bps=(uint32_t)(((uint64_t)audio_size*8000u) /
+                                              info->duration_ms);
+            }
+        }
+        mp3_index_free(&index);
+    }
+
+    if(info->has_lyrics){
+        ESP_LOGI(TAG,"lyrics: %u lines",(unsigned)info->lyrics.count);
+    }
+    if(info->album!=NULL){
+        ESP_LOGI(TAG,"album: %s",info->album);
+    }
+    if(info->cover.data!=NULL){
+        ESP_LOGI(TAG,"cover: %u bytes (%s)",(unsigned)info->cover.size,
+                 info->cover.mime!=NULL ? info->cover.mime : "?");
+    }
+
+    return music_info_has_data(info) ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
 const music_parser_vtable_t mp3_parser_vtable ={
     .load_file=mp3_load_file,
+    .load_memory=mp3_load_memory,
     .load_tag=mp3_load_tag
 };

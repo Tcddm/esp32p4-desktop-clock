@@ -5,7 +5,7 @@
 
 #include "../parser/id3_parser.h"
 
-#define PARSER_POOL_CNT 1
+#define PARSER_POOL_CNT 4
 
 typedef struct{
     music_parser parser;
@@ -87,7 +87,8 @@ void music_parser_release(music_parser *parser){
     slot->parser.vtable=NULL;
 }
 
-esp_err_t music_info_load_file(music_type_t type,const char *path,music_info_t *info){
+esp_err_t music_info_load_file_ex(music_type_t type,const char *path,uint32_t flags,
+                                  music_info_t *info){
     if(path==NULL || info==NULL){
         return ESP_ERR_INVALID_ARG;
     }
@@ -98,7 +99,28 @@ esp_err_t music_info_load_file(music_type_t type,const char *path,music_info_t *
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    esp_err_t err=parser->vtable->load_file(parser,path,info);
+    esp_err_t err=parser->vtable->load_file(parser,path,flags,info);
+    music_parser_release(parser);
+    return err;
+}
+
+esp_err_t music_info_load_file(music_type_t type,const char *path,music_info_t *info){
+    return music_info_load_file_ex(type,path,MUSIC_INFO_ALL,info);
+}
+
+esp_err_t music_info_load_memory(music_type_t type,const uint8_t *data,size_t size,
+                                 uint32_t flags,music_info_t *info){
+    if(data==NULL || size==0 || info==NULL){
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    music_parser *parser=music_parser_acquire(type);
+    if(parser==NULL || parser->vtable==NULL || parser->vtable->load_memory==NULL){
+        music_parser_release(parser);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
+    esp_err_t err=parser->vtable->load_memory(parser,data,size,flags,info);
     music_parser_release(parser);
     return err;
 }

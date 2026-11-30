@@ -7,6 +7,7 @@
 #include "sd/bsp_sd.h"
 #include "lvgl/bsp_lvgl.h"
 #include "clockui/ui_main.h"
+#include "clockui/music/player/music_player.h"
 
 static const char *TAG="MAIN";
 
@@ -22,6 +23,7 @@ static esp_err_t start_ui(void){
 void app_main(void){
     
     bsp_audio_ldo_init();
+    ESP_ERROR_CHECK(bsp_audio_init());
 
     ESP_ERROR_CHECK(bsp_lcd_init());
     bsp_lcd_set_backlight(100);
@@ -33,6 +35,7 @@ void app_main(void){
     ESP_LOGI(TAG,"BSP完成");
 
     ESP_ERROR_CHECK(bsp_lvgl_init());
+    ESP_ERROR_CHECK(music_player_init());
     ESP_ERROR_CHECK(start_ui());
     
     while(1){

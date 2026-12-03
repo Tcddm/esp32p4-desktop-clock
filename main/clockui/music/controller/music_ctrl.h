@@ -1,82 +1,53 @@
 #pragma once
 
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-
-#include "esp_err.h"
-#include "../lyrics/lyrics_engine.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include "../loader/music_loader.h"
+#include "../player/music_player.h"
+#include "../theme/music_theme.h"
 
 typedef enum{
-    MUSIC_MP3=0
-} music_type_t;
-
-#define MUSIC_INFO_TAGS (1u<<0)
-#define MUSIC_INFO_COVER (1u<<1)
-#define MUSIC_INFO_LYRICS (1u<<2)
-#define MUSIC_INFO_DURATION (1u<<3)
-#define MUSIC_INFO_AUDIO_RANGE (1u<<4)
-#define MUSIC_INFO_ALL (MUSIC_INFO_TAGS|MUSIC_INFO_COVER|MUSIC_INFO_LYRICS|MUSIC_INFO_DURATION|MUSIC_INFO_AUDIO_RANGE)
+    MUSIC_CTRL_IDLE=0,
+    MUSIC_CTRL_LOADING,
+    MUSIC_CTRL_LYRICS,
+    MUSIC_CTRL_INFO,
+    MUSIC_CTRL_ERROR
+} music_ctrl_mode_t;
 
 typedef struct{
-    uint8_t *data;
-    size_t size;
-    char *mime;
-    uint8_t picture_type;
-} music_cover_t;
-
-typedef struct{
-    char *title;
-    char *artist;
-    char *album;
-
+    music_ctrl_mode_t mode;
+    music_player_state_t playback;
+    bool has_player;
+    bool seeking;
+    uint32_t position_ms;
     uint32_t duration_ms;
-    uint32_t bitrate_bps;
-    uint32_t sample_rate;
-    uint8_t channels;
+    const music_info_t *info;
+    esp_err_t last_error;
+    size_t track_index;
+    size_t track_count;
+    uint32_t generation;
+    const music_theme_t *theme;
+} music_ctrl_view_t;
 
-    uint32_t audio_offset;
-    uint32_t audio_size;
+typedef struct music_ctrl music_ctrl_t;
 
-    music_cover_t cover;
-    lyrics_doc_t lyrics;
-    bool has_lyrics;
-} music_info_t;
+esp_err_t music_ctrl_create(music_ctrl_t **out);
+void music_ctrl_close(music_ctrl_t *ctrl);
+void music_ctrl_destroy(music_ctrl_t *ctrl);
 
-typedef struct music_parser music_parser;
+esp_err_t music_ctrl_set_playlist(music_ctrl_t *ctrl,const char *const *paths,size_t count);
+esp_err_t music_ctrl_open_index(music_ctrl_t *ctrl,size_t index);
 
-typedef struct{
-    esp_err_t (*load_file)(music_parser *self,const char *path,uint32_t flags,
-                           music_info_t *info);
-    esp_err_t (*load_memory)(music_parser *self,const uint8_t *data,size_t size,
-                             uint32_t flags,music_info_t *info);
-    esp_err_t (*load_tag)(music_parser *self,const uint8_t *tag,size_t tag_size,
-                          uint32_t flags,music_info_t *info);
-} music_parser_vtable_t;
+void music_ctrl_toggle_play(music_ctrl_t *ctrl);
+void music_ctrl_seek(music_ctrl_t *ctrl,uint32_t position_ms);
+void music_ctrl_next(music_ctrl_t *ctrl);
+void music_ctrl_prev(music_ctrl_t *ctrl);
+void music_ctrl_set_seeking(music_ctrl_t *ctrl,bool seeking);
+void music_ctrl_set_external_position(music_ctrl_t *ctrl,uint32_t position_ms);
 
-struct music_parser{
-    const music_parser_vtable_t *vtable;
-    music_type_t type;
-};
+void music_ctrl_update(music_ctrl_t *ctrl,uint32_t now_ms);
+void music_ctrl_snapshot(const music_ctrl_t *ctrl,music_ctrl_view_t *out);
 
-void music_info_init(music_info_t *info);
-void music_info_reset(music_info_t *info);
-void music_info_free(music_info_t *info);
+bool music_ctrl_is_open(const music_ctrl_t *ctrl);
+bool music_ctrl_is_loading(const music_ctrl_t *ctrl);
 
-void music_parser_pool_init(void);
-music_parser *music_parser_acquire(music_type_t type);
-void music_parser_release(music_parser *parser);
-
-esp_err_t music_info_load_file(music_type_t type,const char *path,music_info_t *info);
-esp_err_t music_info_load_file_ex(music_type_t type,const char *path,uint32_t flags,
-                                  music_info_t *info);
-esp_err_t music_info_load_memory(music_type_t type,const uint8_t *data,size_t size,
-                                 uint32_t flags,music_info_t *info);
-
-#ifdef __cplusplus
-}
-#endif
+void music_ctrl_set_ui_attached(music_ctrl_t *ctrl,bool attached);
+void music_ctrl_ui_ready(music_ctrl_t *ctrl);

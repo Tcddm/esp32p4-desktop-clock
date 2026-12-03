@@ -5,14 +5,14 @@
 
 #include "lvgl.h"
 
+#include "controller/music_ctrl.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void lyrics_demo_start(const void *ttf_data, size_t ttf_size, lv_obj_t *back_screen);
-void lyrics_demo_start_mp3(const char *mp3_path, const void *ttf_data, size_t ttf_size,
-                           lv_obj_t *back_screen);
-void lyrics_demo_set_position(uint32_t position_ms);
+void music_page_show(music_ctrl_t *ctrl,const void *ttf_data,size_t ttf_size,
+                     lv_obj_t *back_screen);
 
 #ifdef __cplusplus
 }

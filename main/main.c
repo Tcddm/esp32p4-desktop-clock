@@ -7,6 +7,7 @@
 #include "sd/bsp_sd.h"
 #include "lvgl/bsp_lvgl.h"
 #include "clockui/ui_main.h"
+#include "clockui/music/music_app.h"
 #include "clockui/music/player/music_player.h"
 
 static const char *TAG="MAIN";
@@ -14,6 +15,10 @@ static const char *TAG="MAIN";
 static esp_err_t start_ui(void){
     if(!bsp_lvgl_lock()){
         return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err=music_app_init();
+    if(err!=ESP_OK){
+        ESP_LOGW(TAG,"music app init: %s",esp_err_to_name(err));
     }
     ui_start();
     bsp_lvgl_unlock();

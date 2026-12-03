@@ -31,22 +31,19 @@ typedef enum{
     CMD_RESUME,
     CMD_TOGGLE_PAUSE,
     CMD_SEEK,
-    CMD_STOP,
-    CMD_NEXT,
-    CMD_PREV
+    CMD_STOP
 } player_cmd_type_t;
 
 typedef struct{
     player_cmd_type_t type;
     char *path;
     uint32_t ms;
+    bool start_paused;
 } player_cmd_t;
 
 typedef enum{
     ACT_END=0,
     ACT_STOP,
-    ACT_NEXT,
-    ACT_PREV,
     ACT_PLAY
 } player_action_t;
 
@@ -56,6 +53,9 @@ static volatile music_player_state_t g_state=MUSIC_PLAYER_IDLE;
 static volatile uint32_t g_position_ms;
 static volatile uint32_t g_duration_ms;
 static volatile uint8_t g_preload_percent;
+static volatile uint32_t g_attempt;
+static volatile uint32_t g_ready_attempt;
+static volatile uint32_t g_error_attempt;
 
 static music_info_t g_info;
 static music_cache_t g_cache;
@@ -66,10 +66,8 @@ static size_t g_scratch_cap;
 static int16_t g_silence[1024];
 static bool g_info_valid;
 
-static char **g_playlist;
-static size_t g_playlist_count;
-static char *g_current_path;
-static char *g_next_path;
+static char *g_pending_path;
+static bool g_pending_paused;
 
 static void player_free_song(void){
     if(g_decoder!=NULL){
@@ -82,8 +80,6 @@ static void player_free_song(void){
     g_info_valid=false;
     g_duration_ms=0;
     g_position_ms=0;
-    free(g_current_path);
-    g_current_path=NULL;
 }
 
 static void player_cache_progress(size_t done,size_t total,void *user){
@@ -93,43 +89,6 @@ static void player_cache_progress(size_t done,size_t total,void *user){
         return;
     }
     g_preload_percent=(uint8_t)((done*100u)/total);
-}
-
-static void player_free_playlist(void){
-    for(size_t i=0;i<g_playlist_count;i++){
-        free(g_playlist[i]);
-    }
-    free(g_playlist);
-    g_playlist=NULL;
-    g_playlist_count=0;
-}
-
-static char *player_playlist_step(int dir){
-    if(g_playlist_count==0){
-        return NULL;
-    }
-
-    if(g_current_path==NULL){
-        size_t start=(dir>0) ? 0 : (g_playlist_count-1);
-        return strdup(g_playlist[start]);
-    }
-
-    size_t index=0;
-    for(size_t i=0;i<g_playlist_count;i++){
-        if(strcmp(g_playlist[i],g_current_path)==0){
-            index=i;
-            break;
-        }
-    }
-
-    if(dir>0){
-        index=(index+1)%g_playlist_count;
-    }else{
-        index=(index==0) ? (g_playlist_count-1) : (index-1);
-    }
-
-    char *path=strdup(g_playlist[index]);
-    return path;
 }
 
 static esp_err_t player_scratch_ensure(size_t size){
@@ -230,7 +189,7 @@ static player_action_t player_run_song(void){
     uint32_t frame_idx=0;
     uint32_t decoded_samples=0;
     uint32_t discard_until=0;
-    bool paused=false;
+    bool paused=(g_state==MUSIC_PLAYER_PAUSED);
 
     while(1){
         player_cmd_t cmd;
@@ -238,18 +197,13 @@ static player_action_t player_run_song(void){
             player_action_t action=ACT_END;
             switch(cmd.type){
                 case CMD_PLAY:
-                    g_next_path=cmd.path;
+                    g_pending_path=cmd.path;
+                    g_pending_paused=cmd.start_paused;
                     cmd.path=NULL;
                     action=ACT_PLAY;
                     break;
                 case CMD_STOP:
                     action=ACT_STOP;
-                    break;
-                case CMD_NEXT:
-                    action=ACT_NEXT;
-                    break;
-                case CMD_PREV:
-                    action=ACT_PREV;
                     break;
                 case CMD_PAUSE:
                     paused=true;
@@ -350,7 +304,7 @@ static esp_err_t player_start_song(const char *path){
     }
 
     err=music_info_load_memory(MUSIC_MP3,g_cache.data,g_cache.size,
-                               MUSIC_INFO_TAGS|MUSIC_INFO_LYRICS|
+                               MUSIC_INFO_TAGS|MUSIC_INFO_LYRICS|MUSIC_INFO_COVER|
                                MUSIC_INFO_DURATION|MUSIC_INFO_AUDIO_RANGE,
                                &g_info);
     if(err!=ESP_OK){
@@ -386,11 +340,6 @@ static esp_err_t player_start_song(const char *path){
     g_position_ms=0;
     g_preload_percent=100;
 
-    if(g_current_path!=NULL){
-        free(g_current_path);
-    }
-    g_current_path=strdup(path);
-
     music_port_audio_unmute();
     g_state=MUSIC_PLAYER_PLAYING;
     return ESP_OK;
@@ -400,7 +349,7 @@ static void music_player_task(void *arg){
     (void)arg;
 
     for(;;){
-        if(g_next_path==NULL){
+        if(g_pending_path==NULL){
             player_cmd_t cmd;
             if(xQueueReceive(g_cmd_queue,&cmd,portMAX_DELAY)!=pdTRUE){
                 continue;
@@ -408,14 +357,9 @@ static void music_player_task(void *arg){
 
             switch(cmd.type){
                 case CMD_PLAY:
-                    g_next_path=cmd.path;
+                    g_pending_path=cmd.path;
+                    g_pending_paused=cmd.start_paused;
                     cmd.path=NULL;
-                    break;
-                case CMD_NEXT:
-                    g_next_path=player_playlist_step(1);
-                    break;
-                case CMD_PREV:
-                    g_next_path=player_playlist_step(-1);
                     break;
                 case CMD_STOP:
                     player_free_song();
@@ -426,30 +370,30 @@ static void music_player_task(void *arg){
             }
             free(cmd.path);
 
-            if(g_next_path==NULL){
+            if(g_pending_path==NULL){
                 continue;
             }
         }
 
-        if(player_start_song(g_next_path)!=ESP_OK){
-            free(g_next_path);
-            g_next_path=NULL;
+        uint32_t attempt=++g_attempt;
+        if(player_start_song(g_pending_path)!=ESP_OK){
+            g_error_attempt=attempt;
+            free(g_pending_path);
+            g_pending_path=NULL;
             continue;
         }
-        free(g_next_path);
-        g_next_path=NULL;
+        if(g_pending_paused){
+            g_state=MUSIC_PLAYER_PAUSED;
+        }
+        g_ready_attempt=attempt;
+        free(g_pending_path);
+        g_pending_path=NULL;
 
         player_action_t action=player_run_song();
 
         if(action==ACT_STOP){
             player_free_song();
             g_state=MUSIC_PLAYER_IDLE;
-        }else if(action==ACT_NEXT){
-            g_next_path=player_playlist_step(1);
-            player_free_song();
-        }else if(action==ACT_PREV){
-            g_next_path=player_playlist_step(-1);
-            player_free_song();
         }else if(action==ACT_PLAY){
             player_free_song();
         }else{
@@ -484,30 +428,8 @@ esp_err_t music_player_init(void){
     return ESP_OK;
 }
 
-esp_err_t music_player_set_playlist(const char *const *paths,size_t count){
-    player_free_playlist();
-
-    if(paths==NULL || count==0){
-        return ESP_OK;
-    }
-
-    g_playlist=(char **)calloc(count,sizeof(char *));
-    if(g_playlist==NULL){
-        return ESP_ERR_NO_MEM;
-    }
-
-    for(size_t i=0;i<count;i++){
-        g_playlist[i]=strdup(paths[i]);
-        if(g_playlist[i]==NULL){
-            player_free_playlist();
-            return ESP_ERR_NO_MEM;
-        }
-    }
-    g_playlist_count=count;
-    return ESP_OK;
-}
-
-static esp_err_t player_send(player_cmd_type_t type,const char *path,uint32_t ms){
+static esp_err_t player_send(player_cmd_type_t type,const char *path,uint32_t ms,
+                             bool start_paused){
     if(g_cmd_queue==NULL){
         return ESP_ERR_INVALID_STATE;
     }
@@ -516,6 +438,7 @@ static esp_err_t player_send(player_cmd_type_t type,const char *path,uint32_t ms
     memset(&cmd,0,sizeof(cmd));
     cmd.type=type;
     cmd.ms=ms;
+    cmd.start_paused=start_paused;
     if(path!=NULL){
         cmd.path=strdup(path);
         if(cmd.path==NULL){
@@ -534,27 +457,30 @@ esp_err_t music_player_play(const char *path){
     if(path==NULL){
         return ESP_ERR_INVALID_ARG;
     }
-    return player_send(CMD_PLAY,path,0);
+    return player_send(CMD_PLAY,path,0,false);
+}
+
+esp_err_t music_player_prepare(const char *path){
+    if(path==NULL){
+        return ESP_ERR_INVALID_ARG;
+    }
+    return player_send(CMD_PLAY,path,0,true);
+}
+
+esp_err_t music_player_start(void){
+    return player_send(CMD_RESUME,NULL,0,false);
 }
 
 esp_err_t music_player_toggle_pause(void){
-    return player_send(CMD_TOGGLE_PAUSE,NULL,0);
+    return player_send(CMD_TOGGLE_PAUSE,NULL,0,false);
 }
 
 esp_err_t music_player_seek(uint32_t ms){
-    return player_send(CMD_SEEK,NULL,ms);
+    return player_send(CMD_SEEK,NULL,ms,false);
 }
 
 esp_err_t music_player_stop(void){
-    return player_send(CMD_STOP,NULL,0);
-}
-
-esp_err_t music_player_next(void){
-    return player_send(CMD_NEXT,NULL,0);
-}
-
-esp_err_t music_player_prev(void){
-    return player_send(CMD_PREV,NULL,0);
+    return player_send(CMD_STOP,NULL,0,false);
 }
 
 void music_player_set_volume(uint8_t volume){
@@ -579,6 +505,18 @@ uint32_t music_player_duration_ms(void){
 
 uint8_t music_player_preload_percent(void){
     return g_preload_percent;
+}
+
+uint32_t music_player_attempt(void){
+    return g_attempt;
+}
+
+uint32_t music_player_ready_attempt(void){
+    return g_ready_attempt;
+}
+
+uint32_t music_player_error_attempt(void){
+    return g_error_attempt;
 }
 
 const music_info_t *music_player_info(void){

@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
-#include "../controller/music_ctrl.h"
+#include "../loader/music_loader.h"
 
 #ifdef __cplusplus
 extern "C" {

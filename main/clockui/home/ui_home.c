@@ -8,6 +8,7 @@
 
 #include "clockui/music/music_app.h"
 #include "clockui/music/music_page.h"
+#include "clockui/notify_bar/ui_notify_bar.h"
 
 static const char *TAG="CLOCK_HOME";
 
@@ -223,6 +224,7 @@ void ui_home_show(void){
     lv_timer_create(ui_home_clock_timer_cb,UI_CLOCK_UPDATE_MS,NULL);
 
     lv_scr_load(g_screen);
+    ui_notify_bar_init(g_ttf_data,g_ttf_size);
 }
 
 lv_obj_t *ui_home_screen(void){

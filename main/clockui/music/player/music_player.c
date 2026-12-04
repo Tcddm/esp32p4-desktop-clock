@@ -9,6 +9,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "../port/music_port.h"
 #include "music_cache.h"
@@ -282,6 +283,9 @@ static player_action_t player_run_song(void){
 static esp_err_t player_start_song(const char *path){
     player_free_song();
 
+    int64_t t0=esp_timer_get_time();
+    int64_t t_phase=t0;
+
     g_state=MUSIC_PLAYER_PRELOADING;
     g_preload_percent=0;
 
@@ -302,6 +306,9 @@ static esp_err_t player_start_song(const char *path){
         g_state=MUSIC_PLAYER_ERROR;
         return err;
     }
+    int64_t t_now=esp_timer_get_time();
+    ESP_LOGI(TAG,"PERF cache=%d ms",(int)((t_now-t_phase)/1000));
+    t_phase=t_now;
 
     err=music_info_load_memory(MUSIC_MP3,g_cache.data,g_cache.size,
                                MUSIC_INFO_TAGS|MUSIC_INFO_LYRICS|MUSIC_INFO_COVER|
@@ -313,6 +320,9 @@ static esp_err_t player_start_song(const char *path){
         return err;
     }
     g_info_valid=true;
+    t_now=esp_timer_get_time();
+    ESP_LOGI(TAG,"PERF info=%d ms",(int)((t_now-t_phase)/1000));
+    t_phase=t_now;
 
     err=mp3_index_build(&g_index,g_cache.data,g_cache.size,
                         g_info.audio_offset,g_info.audio_size);
@@ -321,6 +331,10 @@ static esp_err_t player_start_song(const char *path){
         g_state=MUSIC_PLAYER_ERROR;
         return err;
     }
+
+    t_now=esp_timer_get_time();
+    ESP_LOGI(TAG,"PERF index=%d ms",(int)((t_now-t_phase)/1000));
+    t_phase=t_now;
 
     g_decoder=audio_decoder_open_mp3();
     if(g_decoder==NULL){
@@ -342,6 +356,10 @@ static esp_err_t player_start_song(const char *path){
 
     music_port_audio_unmute();
     g_state=MUSIC_PLAYER_PLAYING;
+
+    t_now=esp_timer_get_time();
+    ESP_LOGI(TAG,"PERF decoder=%d ms total=%d ms",
+             (int)((t_now-t_phase)/1000),(int)((t_now-t0)/1000));
     return ESP_OK;
 }
 

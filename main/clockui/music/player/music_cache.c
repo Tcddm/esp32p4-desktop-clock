@@ -6,6 +6,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 static const char *TAG="MUSIC_CACHE";
 
@@ -28,8 +29,12 @@ esp_err_t music_cache_load(const char *path,music_cache_t *cache,
 
     music_cache_free(cache);
 
+    int64_t t0=esp_timer_get_time();
+    ESP_LOGI(TAG,"load start: %s",path);
+
     FILE *fp=fopen(path,"rb");
     if(fp==NULL){
+        ESP_LOGW(TAG,"open failed: %s",path);
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -76,13 +81,17 @@ esp_err_t music_cache_load(const char *path,music_cache_t *cache,
 
     fclose(fp);
 
+    int elapsed_ms=(int)((esp_timer_get_time()-t0)/1000);
+
     if(total!=(size_t)file_size){
         free(data);
+        ESP_LOGW(TAG,"load incomplete: %u/%u bytes in %d ms",
+                 (unsigned)total,(unsigned)file_size,elapsed_ms);
         return ESP_FAIL;
     }
 
     cache->data=data;
     cache->size=total;
-    ESP_LOGI(TAG,"loaded %u bytes",(unsigned)total);
+    ESP_LOGI(TAG,"loaded %u bytes in %d ms",(unsigned)total,elapsed_ms);
     return ESP_OK;
 }

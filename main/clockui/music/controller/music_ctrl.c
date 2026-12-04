@@ -2,6 +2,11 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include "esp_timer.h"
+#include "esp_log.h"
+
+static const char *TAG="MUSIC_CTRL";
+
 struct music_ctrl{
     char **paths;
     size_t count;
@@ -21,6 +26,7 @@ struct music_ctrl{
     bool was_playing;
     bool ui_attached;
     bool waiting_ui_start;
+    bool lyrics_ready;
 
     uint32_t duration_ms;
     uint32_t position_ms;
@@ -81,6 +87,7 @@ void music_ctrl_close(music_ctrl_t *ctrl){
     ctrl->stopping=false;
     ctrl->was_playing=false;
     ctrl->waiting_ui_start=false;
+    ctrl->lyrics_ready=false;
     ctrl->duration_ms=0;
     ctrl->start_ms=0;
     ctrl->ext_pos_ms=0;
@@ -133,6 +140,7 @@ static esp_err_t ctrl_load_at(music_ctrl_t *ctrl,size_t index){
     ctrl->ext_pos_ms=0;
     ctrl->seeking=false;
     ctrl->was_playing=false;
+    ctrl->lyrics_ready=false;
     ctrl->use_player=false;
     ctrl->pending_index=index;
     ctrl->load_base_attempt=music_player_attempt();
@@ -216,7 +224,7 @@ void music_ctrl_seek(music_ctrl_t *ctrl,uint32_t position_ms){
     if(ctrl==NULL){
         return;
     }
-    if(!music_ctrl_is_open(ctrl) || !ctrl->use_player){
+    if(!music_ctrl_is_open(ctrl) || !ctrl->use_player || !ctrl->lyrics_ready){
         return;
     }
 
@@ -292,6 +300,8 @@ void music_ctrl_update(music_ctrl_t *ctrl,uint32_t now_ms){
         }
         music_info_init(info);
 
+        int64_t t_ready=esp_timer_get_time();
+
         const music_info_t *src=music_player_info();
         if(src==NULL || music_info_clone(info,src)!=ESP_OK){
             music_info_free(info);
@@ -308,8 +318,13 @@ void music_ctrl_update(music_ctrl_t *ctrl,uint32_t now_ms){
                        info->album!=NULL || info->cover.data!=NULL ||
                        info->duration_ms>0);
 
+        int64_t t_clone=esp_timer_get_time();
         ctrl->info=info;
         music_theme_from_cover(info->cover.data,info->cover.size,&ctrl->theme);
+        int64_t t_theme=esp_timer_get_time();
+
+        ESP_LOGI(TAG,"PERF clone=%d ms theme=%d ms",
+                 (int)((t_clone-t_ready)/1000),(int)((t_theme-t_clone)/1000));
 
         if(info->has_lyrics && info->lyrics.count>0){
             ctrl->duration_ms=(info->duration_ms>0)
@@ -329,6 +344,7 @@ void music_ctrl_update(music_ctrl_t *ctrl,uint32_t now_ms){
             return;
         }
 
+        ctrl->lyrics_ready=(ctrl->mode==MUSIC_CTRL_INFO);
         ctrl->start_ms=now_ms;
         ctrl->use_player=true;
         ctrl->loop=false;
@@ -407,6 +423,7 @@ void music_ctrl_snapshot(const music_ctrl_t *ctrl,music_ctrl_view_t *out){
     out->last_error=ctrl->last_error;
     out->mode=ctrl->mode;
     out->has_player=ctrl->use_player;
+    out->seek_ready=ctrl->lyrics_ready;
     out->playback=ctrl->playback;
     out->position_ms=ctrl->position_ms;
     out->seeking=ctrl->seeking;
@@ -442,5 +459,12 @@ void music_ctrl_ui_ready(music_ctrl_t *ctrl){
         music_player_start();
         ctrl->waiting_ui_start=false;
     }
+}
+
+void music_ctrl_set_lyrics_ready(music_ctrl_t *ctrl,bool ready){
+    if(ctrl==NULL){
+        return;
+    }
+    ctrl->lyrics_ready=ready;
 }
 

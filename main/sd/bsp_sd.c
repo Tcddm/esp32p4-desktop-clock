@@ -16,7 +16,7 @@ static const char *TAG="BSP_SD";
 #define SD_D2_PIN 34
 #define SD_D3_PIN 33
 
-#define BSP_SD_MAX_FREQ_KHZ 10000
+#define BSP_SD_MAX_FREQ_KHZ 50000
 #define BSP_SD_MAX_FILES 5
 #define BSP_SD_ALLOC_UNIT_SIZE (16 * 1024)
 #define BSP_SD_MOUNT_RETRY_MS 1000

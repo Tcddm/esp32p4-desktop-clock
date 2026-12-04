@@ -17,6 +17,7 @@ typedef struct{
     music_player_state_t playback;
     bool has_player;
     bool seeking;
+    bool seek_ready;
     uint32_t position_ms;
     uint32_t duration_ms;
     const music_info_t *info;
@@ -51,3 +52,4 @@ bool music_ctrl_is_loading(const music_ctrl_t *ctrl);
 
 void music_ctrl_set_ui_attached(music_ctrl_t *ctrl,bool attached);
 void music_ctrl_ui_ready(music_ctrl_t *ctrl);
+void music_ctrl_set_lyrics_ready(music_ctrl_t *ctrl,bool ready);

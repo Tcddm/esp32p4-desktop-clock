@@ -316,7 +316,7 @@ void music_controls_panel_update(music_controls_panel_t *panel,const music_ctrl_
     set_disabled(panel->prev_btn,!can_skip);
     set_disabled(panel->next_btn,!can_skip);
     set_disabled(panel->play_btn,!active || !view->has_player);
-    set_disabled(panel->seek,!active || !view->has_player);
+    set_disabled(panel->seek,!active || !view->has_player || !view->seek_ready);
 
     if(panel->play_icon!=NULL){
         const void *icon=(view->has_player && view->playback==MUSIC_PLAYER_PLAYING)

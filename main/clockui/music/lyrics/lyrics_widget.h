@@ -24,6 +24,10 @@ typedef struct {
     lv_coord_t main_tgt; //原词目标x
     lv_coord_t trans_cur; //翻译当前x
     lv_coord_t trans_tgt; //翻译目标x
+    lv_obj_t *hl_main_img; //原词高亮图片
+    lv_obj_t *hl_trans_img; //翻译高亮图片
+    bool main_src_set; //原词图片是否已设置
+    bool trans_src_set; //翻译图片是否已设置
     uint8_t factor; //0~255，当前行=255，其他=0
 } lyrics_widget_line_t;
 
@@ -64,7 +68,8 @@ void lyrics_widget_set_colors(lv_obj_t *obj,lv_color_t dim,
      
 bool lyrics_widget_is_ready(lv_obj_t *obj);
 
-void lyrics_widget_set_position(lv_obj_t *obj,uint32_t position_ms);                              
+void lyrics_widget_set_position(lv_obj_t *obj,uint32_t position_ms);
+void lyrics_widget_sync_sources(lv_obj_t *obj);
 
 
 #ifdef __cplusplus

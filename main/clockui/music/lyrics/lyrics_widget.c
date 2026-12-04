@@ -147,12 +147,12 @@ bool lyrics_widget_is_ready(lv_obj_t *obj){
 }
 
 static lv_coord_t lyrics_widget_line_height(lyrics_widget_t *w,int index){
-    lv_coord_t main_h=lyrics_renderer_line_height(w->renderer,index,false);
+    lv_coord_t main_h=lyrics_renderer_main_line_height(w->renderer);
     if(main_h<=0){
         main_h=1;
     }
     if(lyrics_renderer_line_has_translation(w->renderer,index)){
-        lv_coord_t trans_h=lyrics_renderer_line_height(w->renderer,index,true);
+        lv_coord_t trans_h=lyrics_renderer_translation_line_height(w->renderer);
         if(trans_h>0){
             main_h+=lyrics_renderer_translation_gap(w->renderer)+trans_h;
         }
@@ -208,23 +208,26 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
 
     //填充数据
     for(size_t i=0;i<w->count;i++){
-        const lv_img_dsc_t *main_img=lyrics_renderer_line_img(w->renderer,(int)i,false);
-        if(main_img==NULL || main_img->data==NULL){
-            continue;
-        }
+        const lyrics_line_t *doc_line=&w->doc->lines[i];
 
-        lv_coord_t main_w=(lv_coord_t)main_img->header.w;
-        lv_coord_t main_h=(lv_coord_t)main_img->header.h;
-        if(main_w<=0 || main_h<=0){
-            continue;
+        lv_coord_t main_h=lyrics_renderer_main_line_height(w->renderer);
+        if(main_h<=0){
+            main_h=1;
+        }
+        lv_coord_t main_w=lyrics_renderer_estimate_width(w->renderer,doc_line->text,false);
+        if(main_w<=0){
+            main_w=1;
         }
 
         bool has_trans=lyrics_renderer_line_has_translation(w->renderer,(int)i);
-        const lv_img_dsc_t *trans_img=has_trans
-                                      ? lyrics_renderer_line_img(w->renderer,(int)i,true)
-                                      : NULL;
-        lv_coord_t trans_w=(trans_img!=NULL) ? (lv_coord_t)trans_img->header.w : 0;
-        lv_coord_t trans_h=(trans_img!=NULL) ? (lv_coord_t)trans_img->header.h : 0;
+        lv_coord_t trans_h=has_trans ? lyrics_renderer_translation_line_height(w->renderer) : 0;
+        lv_coord_t trans_w=has_trans ? lyrics_renderer_estimate_width(w->renderer,doc_line->translation,true) : 0;
+        if(has_trans && (trans_w<=0 || trans_h<=0)){
+            has_trans=false;
+            trans_w=0;
+            trans_h=0;
+        }
+
         lv_coord_t gap=has_trans ? w->translation_gap : 0;
         lv_coord_t line_w=(trans_w>main_w) ? trans_w : main_w;
         lv_coord_t line_h=main_h+(has_trans ? gap+trans_h : 0);
@@ -232,7 +235,7 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
         if(line_w<=0 || line_h<=0){
             continue;
         }
-        
+
         //创建行容器：宽度等于视图宽，原词/翻译各自独立平移
         lyrics_widget_line_t *item=&w->lines[i];
 
@@ -243,30 +246,32 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
         lv_obj_set_size(line,content_w,line_h);
         lv_obj_set_pos(line,0,cursor-line_h/2);
 
-        bool has_trans_img=(has_trans && trans_img!=NULL && trans_img->data!=NULL);
-
         item->line=line;
         item->height=line_h;
         item->center_y=cursor;
         item->factor=0;
         item->main_w=main_w;
-        item->trans_w=has_trans_img ? trans_w : 0;
+        item->trans_w=has_trans ? trans_w : 0;
         item->main_x=(main_w<=content_w) ? (content_w-main_w)/2 : 0;
         item->trans_x=(item->trans_w<=content_w) ? (content_w-item->trans_w)/2 : 0;
         item->main_cur=item->main_x;
         item->main_tgt=item->main_x;
         item->trans_cur=item->trans_x;
         item->trans_tgt=item->trans_x;
+        item->main_src_set=false;
+        item->trans_src_set=false;
 
         lv_coord_t main_x=item->main_x;
-        //原词基础层
+        //原词基础层，未渲染前显示同尺寸占位方块
         item->base_main=lv_img_create(line);
-        lv_img_set_src(item->base_main,main_img);
         lv_obj_set_pos(item->base_main,main_x,0);
         lv_obj_set_size(item->base_main,main_w,main_h);
         lv_obj_set_style_img_recolor(item->base_main,w->color_dim,0);
         lv_obj_set_style_img_recolor_opa(item->base_main,LV_OPA_COVER,0);
-        
+        lv_obj_set_style_bg_color(item->base_main,w->color_dim,0);
+        lv_obj_set_style_bg_opa(item->base_main,LV_OPA_COVER,0);
+        lv_obj_set_style_radius(item->base_main,4,0);
+
         //原词高亮层
         item->hl_main=lv_obj_create(line);
         lv_obj_remove_style_all(item->hl_main);
@@ -275,23 +280,24 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
         lv_obj_set_size(item->hl_main,0,main_h);
         lv_obj_set_pos(item->hl_main,main_x,0);
 
-        lv_obj_t *hi_main=lv_img_create(item->hl_main);
-        lv_img_set_src(hi_main,main_img);
-        lv_obj_set_pos(hi_main,0,0);
-        lv_obj_set_size(hi_main,main_w,main_h);
-        lv_obj_set_style_img_recolor(hi_main,w->color_highlight,0);
-        lv_obj_set_style_img_recolor_opa(hi_main,LV_OPA_COVER,0);
+        item->hl_main_img=lv_img_create(item->hl_main);
+        lv_obj_set_pos(item->hl_main_img,0,0);
+        lv_obj_set_size(item->hl_main_img,main_w,main_h);
+        lv_obj_set_style_img_recolor(item->hl_main_img,w->color_highlight,0);
+        lv_obj_set_style_img_recolor_opa(item->hl_main_img,LV_OPA_COVER,0);
 
-        if(has_trans_img){
+        if(has_trans){
             lv_coord_t trans_x=item->trans_x;
-            //翻译基础层
+            //翻译基础层，未渲染前显示同尺寸占位方块
             item->base_trans=lv_img_create(line);
-            lv_img_set_src(item->base_trans,trans_img);
             lv_obj_set_pos(item->base_trans,trans_x,main_h+gap);
             lv_obj_set_size(item->base_trans,trans_w,trans_h);
             lv_obj_set_style_img_recolor(item->base_trans,w->color_dim,0);
             lv_obj_set_style_img_recolor_opa(item->base_trans,LV_OPA_COVER,0);
-            
+            lv_obj_set_style_bg_color(item->base_trans,w->color_dim,0);
+            lv_obj_set_style_bg_opa(item->base_trans,LV_OPA_COVER,0);
+            lv_obj_set_style_radius(item->base_trans,4,0);
+
             //翻译高亮层
             item->hl_trans=lv_obj_create(line);
             lv_obj_remove_style_all(item->hl_trans);
@@ -300,12 +306,11 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
             lv_obj_set_size(item->hl_trans,0,trans_h);
             lv_obj_set_pos(item->hl_trans,trans_x,main_h+gap);
 
-            lv_obj_t *hi_trans=lv_img_create(item->hl_trans);
-            lv_img_set_src(hi_trans,trans_img);
-            lv_obj_set_pos(hi_trans,0,0);
-            lv_obj_set_size(hi_trans,trans_w,trans_h);
-            lv_obj_set_style_img_recolor(hi_trans,w->color_highlight,0);
-            lv_obj_set_style_img_recolor_opa(hi_trans,LV_OPA_COVER,0);
+            item->hl_trans_img=lv_img_create(item->hl_trans);
+            lv_obj_set_pos(item->hl_trans_img,0,0);
+            lv_obj_set_size(item->hl_trans_img,trans_w,trans_h);
+            lv_obj_set_style_img_recolor(item->hl_trans_img,w->color_highlight,0);
+            lv_obj_set_style_img_recolor_opa(item->hl_trans_img,LV_OPA_COVER,0);
         }
 
         //推进cursor
@@ -327,6 +332,8 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
     w->content_y=0;
     w->content_y_target=0;
     lv_obj_set_height(w->focus,0);
+
+    lyrics_widget_sync_sources(&w->obj);
 
     return ESP_OK;
 }
@@ -367,6 +374,91 @@ static void lyrics_widget_follow(lv_obj_t *base,lv_obj_t *hl,
     }
     if(hl!=NULL){
         lv_obj_set_x(hl,*cur);
+    }
+}
+
+void lyrics_widget_sync_sources(lv_obj_t *obj){
+    if(obj==NULL){
+        return;
+    }
+    lyrics_widget_t *w=(lyrics_widget_t *)obj;
+    if(w->renderer==NULL || w->lines==NULL){
+        return;
+    }
+
+    lv_coord_t content_w=lv_obj_get_width(w->content);
+    if(content_w<=0){
+        content_w=lv_obj_get_width(&w->obj);
+    }
+    lv_coord_t slot_h=lyrics_renderer_main_line_height(w->renderer);
+    if(slot_h<=0){
+        slot_h=1;
+    }
+    lv_coord_t gap=lyrics_renderer_translation_gap(w->renderer);
+    lv_coord_t trans_slot_h=lyrics_renderer_translation_line_height(w->renderer);
+
+    for(size_t i=0;i<w->count;i++){
+        lyrics_widget_line_t *item=&w->lines[i];
+        if(item->line==NULL){
+            continue;
+        }
+
+        if(!item->main_src_set && item->base_main!=NULL){
+            const lv_img_dsc_t *img=lyrics_renderer_line_img(w->renderer,(int)i,false);
+            if(img!=NULL && img->data!=NULL){
+                lv_coord_t aw=lyrics_renderer_line_width(w->renderer,(int)i,false);
+                lv_coord_t ah=lyrics_renderer_line_height(w->renderer,(int)i,false);
+                lv_coord_t y=(slot_h>ah) ? ((slot_h-ah)/2) : 0;
+
+                item->main_w=aw;
+                item->main_x=(aw<=content_w) ? (content_w-aw)/2 : 0;
+                item->main_cur=item->main_x;
+                item->main_tgt=item->main_x;
+
+                lv_img_set_src(item->base_main,img);
+                lv_obj_set_size(item->base_main,aw,ah);
+                lv_obj_set_pos(item->base_main,item->main_x,y);
+                lv_obj_set_style_bg_opa(item->base_main,LV_OPA_TRANSP,0);
+                if(item->hl_main!=NULL){
+                    lv_obj_set_pos(item->hl_main,item->main_x,y);
+                    lv_obj_set_height(item->hl_main,ah);
+                }
+                if(item->hl_main_img!=NULL){
+                    lv_img_set_src(item->hl_main_img,img);
+                    lv_obj_set_size(item->hl_main_img,aw,ah);
+                }
+                item->main_src_set=true;
+            }
+        }
+
+        if(!item->trans_src_set && item->base_trans!=NULL){
+            const lv_img_dsc_t *img=lyrics_renderer_line_img(w->renderer,(int)i,true);
+            if(img!=NULL && img->data!=NULL){
+                lv_coord_t tw=lyrics_renderer_line_width(w->renderer,(int)i,true);
+                lv_coord_t th=lyrics_renderer_line_height(w->renderer,(int)i,true);
+                lv_coord_t ty=slot_h+gap;
+                lv_coord_t y=ty+((trans_slot_h>th) ? ((trans_slot_h-th)/2) : 0);
+
+                item->trans_w=tw;
+                item->trans_x=(tw<=content_w) ? (content_w-tw)/2 : 0;
+                item->trans_cur=item->trans_x;
+                item->trans_tgt=item->trans_x;
+
+                lv_img_set_src(item->base_trans,img);
+                lv_obj_set_size(item->base_trans,tw,th);
+                lv_obj_set_pos(item->base_trans,item->trans_x,y);
+                lv_obj_set_style_bg_opa(item->base_trans,LV_OPA_TRANSP,0);
+                if(item->hl_trans!=NULL){
+                    lv_obj_set_pos(item->hl_trans,item->trans_x,y);
+                    lv_obj_set_height(item->hl_trans,th);
+                }
+                if(item->hl_trans_img!=NULL){
+                    lv_img_set_src(item->hl_trans_img,img);
+                    lv_obj_set_size(item->hl_trans_img,tw,th);
+                }
+                item->trans_src_set=true;
+            }
+        }
     }
 }
 

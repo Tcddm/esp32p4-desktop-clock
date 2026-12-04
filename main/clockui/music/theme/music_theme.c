@@ -1,6 +1,10 @@
 #include "music_theme.h"
 #include <string.h>
 #include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+
+static const char *TAG="MUSIC_THEME";
 
 #define BIN_SHIFT 4 //颜色分桶粒度，每16一档，越小越精细
 #define BIN_COUNT (256 >> BIN_SHIFT)
@@ -144,14 +148,22 @@ esp_err_t music_theme_from_cover(const uint8_t *data,size_t size,music_theme_t *
         music_theme_default(out);
         return ESP_OK;
     }
+    int64_t t0=esp_timer_get_time();
+
     cover_image_t img={0};
     esp_err_t err=cover_decode_image(data,size,&img);
     if(err!=ESP_OK){
         music_theme_default(out);
         return ESP_OK;
     }
+    int64_t t1=esp_timer_get_time();
+
     uint32_t accent=cover_calc_most_freq_rgb565(&img);
     theme_generate_from_accent(accent,out);
     cover_image_free(&img);
+
+    int64_t t2=esp_timer_get_time();
+    ESP_LOGI(TAG,"PERF decode=%d ms color=%d ms",
+             (int)((t1-t0)/1000),(int)((t2-t1)/1000));
     return ESP_OK;
 }

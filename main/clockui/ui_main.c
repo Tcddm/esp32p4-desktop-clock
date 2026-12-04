@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <time.h>
 
-#include "ui_boot.h"
-#include "ui_home.h"
+#include "boot/ui_boot.h"
+#include "home/ui_home.h"
 #include "lvgl/bsp_lvgl.h"
 #include "sd/bsp_sd.h"
 #include "esp_heap_caps.h"
@@ -24,6 +24,9 @@ static const char *TAG="CLOCK_UI";
 #define UI_BOOT_TIMEOUT_MS 15000
 #define UI_BOOT_RETRY_MS 500
 #define UI_BOOT_CHUNK_SIZE (64 * 1024)
+
+#define UI_MEM_LOG_ENABLE 1
+#define UI_MEM_LOG_INTERVAL_MS 1000
 
 static uint8_t *s_ttf_data;
 static size_t s_ttf_size;
@@ -153,6 +156,27 @@ static void ui_boot_task(void *arg){
     vTaskDelete(NULL);
 }
 
+#if UI_MEM_LOG_ENABLE
+static void ui_mem_log_cb(lv_timer_t *timer){
+    (void)timer;
+
+    multi_heap_info_t psram;
+    heap_caps_get_info(&psram,MALLOC_CAP_SPIRAM);
+
+    multi_heap_info_t internal;
+    heap_caps_get_info(&internal,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+
+    ESP_LOGI(TAG,"MEM psram free=%u used=%u largest=%u min=%u | int free=%u largest=%u min=%u",
+             (unsigned)psram.total_free_bytes,
+             (unsigned)psram.total_allocated_bytes,
+             (unsigned)psram.largest_free_block,
+             (unsigned)psram.minimum_free_bytes,
+             (unsigned)internal.total_free_bytes,
+             (unsigned)internal.largest_free_block,
+             (unsigned)internal.minimum_free_bytes);
+}
+#endif
+
 const uint8_t *ui_get_ttf_data(size_t *out_size){
     if(out_size){
         *out_size=s_ttf_size;
@@ -169,6 +193,10 @@ void ui_start(void){
     tzset();
 
     ui_boot_show();
+
+#if UI_MEM_LOG_ENABLE
+    lv_timer_create(ui_mem_log_cb,UI_MEM_LOG_INTERVAL_MS,NULL);
+#endif
 
     BaseType_t ret=xTaskCreate(ui_boot_task,"ui_boot",
                                UI_BOOT_TASK_STACK,NULL,

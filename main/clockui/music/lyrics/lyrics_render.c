@@ -306,7 +306,7 @@ lyrics_renderer_t *lyrics_renderer_create(const void *ttf_data,size_t ttf_size,
     }
 
     if(create_fonts(ttf_data,ttf_size,r)!=ESP_OK){
-        ESP_LOGE(TAG,"fonts create failed");
+        ESP_LOGE(TAG,"字体创建失败");
         vSemaphoreDelete(r->lock);
         free(r);
         return NULL;
@@ -477,7 +477,7 @@ static void lyrics_render_worker_task(void *arg){
             size_t left_after=r->job_left;
             xSemaphoreGive(r->lock);
 
-            ESP_LOGI(TAG,"PERF worker line=%d ms=%d done=%u left=%u",
+            ESP_LOGI(TAG,"[性能]工作线程已处理: 行=%d 耗时=%d ms 已完成=%u 剩余=%u",
                      best,(int)((esp_timer_get_time()-t_line)/1000),
                      (unsigned)done,(unsigned)left_after);
 
@@ -495,7 +495,7 @@ static void lyrics_render_worker_task(void *arg){
         xSemaphoreGive(r->lock);
 
         int elapsed=(int)((esp_timer_get_time()-t0)/1000);
-        ESP_LOGI(TAG,"PERF worker done=%u left=%u abort=%d ms=%d",
+        ESP_LOGI(TAG,"[性能]工作线程处理完成,共 %u 行歌词: 剩余=%u 中止=%d 耗时=%d ms",
                  (unsigned)done,(unsigned)left,(int)aborted,elapsed);
 
         xSemaphoreGive(g_worker_stop);
@@ -614,7 +614,7 @@ esp_err_t lyrics_renderer_prepare(lyrics_renderer_t *renderer,const lyrics_doc_t
         esp_err_t err=render_text(font,doc->lines[i].text,&renderer->style,
                                     &renderer->lines[i].main);
         if(err!=ESP_OK){
-            ESP_LOGW(TAG,"render line %u failed: %s",(unsigned)i,esp_err_to_name(err));
+            ESP_LOGW(TAG,"渲染第 %u 行失败: %s",(unsigned)i,esp_err_to_name(err));
             continue;
         }
         ok_count++;
@@ -627,7 +627,7 @@ esp_err_t lyrics_renderer_prepare(lyrics_renderer_t *renderer,const lyrics_doc_t
                 if(err==ESP_OK){
                     translation_count++;
                 }else{
-                    ESP_LOGW(TAG,"render translation %u failed: %s",
+                    ESP_LOGW(TAG,"渲染第 %u 行翻译失败: %s",
                              (unsigned)i,esp_err_to_name(err));
                 }
             }
@@ -635,7 +635,7 @@ esp_err_t lyrics_renderer_prepare(lyrics_renderer_t *renderer,const lyrics_doc_t
     }
 
     int64_t elapsed_ms=(esp_timer_get_time()-t0)/1000;
-    ESP_LOGI(TAG,"prepared %u/%u lyric lines (%u translations) in %d ms",
+    ESP_LOGI(TAG,"完成 %u/%u 动态歌词行( %u 行翻译),耗时=%d ms",
              (unsigned)ok_count,(unsigned)doc->count,
              (unsigned)translation_count,(int)elapsed_ms);
     return (ok_count > 0) ? ESP_OK : ESP_FAIL;
@@ -728,7 +728,7 @@ esp_err_t lyrics_renderer_prepare_step(lyrics_renderer_t *renderer,int focus_ind
     }
 
     if(renderer->job_left==0){
-        ESP_LOGI(TAG,"lyrics prepared %u lines",(unsigned)renderer->job_ok);
+        ESP_LOGI(TAG,"动态歌词完成,共 %u 行",(unsigned)renderer->job_ok);
     }
     return ESP_OK;
 }

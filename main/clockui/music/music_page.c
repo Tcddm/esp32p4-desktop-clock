@@ -191,14 +191,14 @@ static void lyrics_begin_prepare(page_ctx_t *ctx,const music_info_t *info,
         music_ctrl_ui_ready(ctx->ctrl);
         return;
     }
-    ESP_LOGI(TAG,"PERF prepare=%d ms lines=%d",
+    ESP_LOGI(TAG,"[性能]歌词准备分配耗时=%d ms 行数=%d",
              (int)((esp_timer_get_time()-t0)/1000),
              lyrics_renderer_line_count(ctx->renderer));
 
     int64_t t_build=esp_timer_get_time();
     build_lyrics_widget(ctx,info);
     ctx->widget_built=true;
-    ESP_LOGI(TAG,"PERF widget=%d ms",
+    ESP_LOGI(TAG,"[性能]控件构建耗时=%d ms",
              (int)((esp_timer_get_time()-t_build)/1000));
 
     int focus=lyrics_line_at(&info->lyrics,position_ms);
@@ -400,7 +400,7 @@ static void page_timer_cb(lv_timer_t *timer){
                 ctx->audio_requested=true;
                 music_ctrl_ui_ready(ctx->ctrl);
                 music_ctrl_set_lyrics_ready(ctx->ctrl,true);
-                ESP_LOGI(TAG,"PERF first_screen=%d ms",
+                ESP_LOGI(TAG,"[性能]首屏就绪耗时=%d ms",
                          (int)((esp_timer_get_time()-ctx->prep_t0)/1000));
             }
 
@@ -409,7 +409,7 @@ static void page_timer_cb(lv_timer_t *timer){
                 if(ctx->widget_built){
                     lyrics_widget_sync_sources(ctx->lyrics_widget);
                 }
-                ESP_LOGI(TAG,"PERF lyrics_all=%d ms",
+                ESP_LOGI(TAG,"[性能]歌词全部就绪耗时=%d ms",
                          (int)((esp_timer_get_time()-ctx->prep_t0)/1000));
             }
         }
@@ -628,6 +628,6 @@ void music_page_show(music_ctrl_t *ctrl,const void *ttf_data,size_t ttf_size,
 
     ctx->timer=lv_timer_create(page_timer_cb,PAGE_TICK_MS,ctx);
     if(ctx->timer==NULL){
-        ESP_LOGW(TAG,"create timer failed");
+        ESP_LOGW(TAG,"创建定时器失败");
     }
 }

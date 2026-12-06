@@ -1,4 +1,4 @@
-﻿#include "bsp_lcd.h"
+#include "bsp_lcd.h"
 #include "esp_log.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_st7796.h"
@@ -100,7 +100,7 @@ void bsp_lcd_set_backlight(uint8_t percent){
     g_backlight=percent;
     ledc_set_duty(lcd_bl_ledc_config.speed_mode,lcd_bl_ledc_config.channel,g_backlight*10);
     ledc_update_duty(lcd_bl_ledc_config.speed_mode,lcd_bl_ledc_config.channel);
-    ESP_LOGI(TAG,"背光=%d%%",g_backlight);
+    ESP_LOGD(TAG,"背光=%d%%",g_backlight);
 }
 
 uint8_t bsp_lcd_get_backlight(void){

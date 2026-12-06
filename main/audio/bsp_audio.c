@@ -32,6 +32,7 @@
 static const char *TAG="BSP_AUDIO";
 static i2s_chan_handle_t tx_chan=NULL;
 static uint8_t g_volume=BSP_AUDIO_DEFAULT_VOLUME;
+static bool g_muted=false;
 static int16_t *g_gain_buf=NULL;
 static size_t g_gain_samples=0;
 
@@ -160,7 +161,7 @@ void bsp_audio_set_volume(uint8_t percent){
         percent=100;
     }
     g_volume=percent;
-    ESP_LOGI(TAG,"音量=%d%%",g_volume);
+    ESP_LOGD(TAG,"音量=%d%%",g_volume);
 }
 
 uint8_t bsp_audio_get_volume(void){
@@ -248,6 +249,7 @@ void bsp_audio_unmute(void){
     vTaskDelay(pdMS_TO_TICKS(50));
 
     pa_enable();
+    g_muted=false;
 
     ESP_LOGI(TAG,"声音已开启");
 }
@@ -258,8 +260,13 @@ void bsp_audio_mute(void){
     pa_disable();
 
     gpio_set_level(DAC_XSMT_PIN,0);
+    g_muted=true;
 
     ESP_LOGI(TAG,"声音已关闭");
+}
+
+bool bsp_audio_is_muted(void){
+    return g_muted;
 }
 
 static void bsp_audio_test_tone_amp(uint32_t frequency_hz,uint32_t duration_ms,int16_t amplitude){

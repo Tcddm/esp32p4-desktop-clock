@@ -1,6 +1,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "nvs_flash.h"
 #include "audio/bsp_audio.h"
 #include "lcd/bsp_lcd.h"
 #include "lcd/bsp_touch.h"
@@ -9,6 +10,7 @@
 #include "clockui/ui_main.h"
 #include "clockui/music/music_app.h"
 #include "clockui/music/player/music_player.h"
+#include "clockui/settings/settings.h"
 
 static const char *TAG="MAIN";
 
@@ -26,16 +28,27 @@ static esp_err_t start_ui(void){
 }
 
 void app_main(void){
-    
+    esp_err_t ret=nvs_flash_init();
+    if(ret==ESP_ERR_NVS_NO_FREE_PAGES || ret==ESP_ERR_NVS_NEW_VERSION_FOUND){
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret=nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+
     bsp_audio_ldo_init();
     ESP_ERROR_CHECK(bsp_audio_init());
 
     ESP_ERROR_CHECK(bsp_lcd_init());
-    bsp_lcd_set_backlight(100);
 
     ESP_ERROR_CHECK(bsp_sd_init());
     
     bsp_touch_init();
+
+    esp_err_t settings_ret=settings_init();
+    if(settings_ret!=ESP_OK){
+        ESP_LOGW(TAG,"settings init: %s",esp_err_to_name(settings_ret));
+    }
+    settings_apply_all();
 
     ESP_LOGI(TAG,"BSP完成");
 

@@ -34,7 +34,7 @@ esp_err_t music_app_init(void){
 
     err=music_library_init();
     if(err!=ESP_OK){
-        ESP_LOGW(TAG,"library init: %s",esp_err_to_name(err));
+        ESP_LOGW(TAG,"音乐库初始化失败: %s",esp_err_to_name(err));
     }
 
     g_group=0;

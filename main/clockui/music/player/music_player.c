@@ -302,12 +302,12 @@ static esp_err_t player_start_song(const char *path){
     music_port_sd_unlock();
 
     if(err!=ESP_OK){
-        ESP_LOGE(TAG,"cache load failed: %s",esp_err_to_name(err));
+        ESP_LOGE(TAG,"缓存加载失败: %s",esp_err_to_name(err));
         g_state=MUSIC_PLAYER_ERROR;
         return err;
     }
     int64_t t_now=esp_timer_get_time();
-    ESP_LOGI(TAG,"PERF cache=%d ms",(int)((t_now-t_phase)/1000));
+    ESP_LOGI(TAG,"[性能]缓存耗时=%d ms",(int)((t_now-t_phase)/1000));
     t_phase=t_now;
 
     err=music_info_load_memory(MUSIC_MP3,g_cache.data,g_cache.size,
@@ -315,25 +315,25 @@ static esp_err_t player_start_song(const char *path){
                                MUSIC_INFO_DURATION|MUSIC_INFO_AUDIO_RANGE,
                                &g_info);
     if(err!=ESP_OK){
-        ESP_LOGE(TAG,"info load failed: %s",esp_err_to_name(err));
+        ESP_LOGE(TAG,"歌曲信息加载失败: %s",esp_err_to_name(err));
         g_state=MUSIC_PLAYER_ERROR;
         return err;
     }
     g_info_valid=true;
     t_now=esp_timer_get_time();
-    ESP_LOGI(TAG,"PERF info=%d ms",(int)((t_now-t_phase)/1000));
+    ESP_LOGI(TAG,"[性能]加载信息耗时=%d ms",(int)((t_now-t_phase)/1000));
     t_phase=t_now;
 
     err=mp3_index_build(&g_index,g_cache.data,g_cache.size,
                         g_info.audio_offset,g_info.audio_size);
     if(err!=ESP_OK){
-        ESP_LOGE(TAG,"index build failed: %s",esp_err_to_name(err));
+        ESP_LOGE(TAG,"索引构建失败: %s",esp_err_to_name(err));
         g_state=MUSIC_PLAYER_ERROR;
         return err;
     }
 
     t_now=esp_timer_get_time();
-    ESP_LOGI(TAG,"PERF index=%d ms",(int)((t_now-t_phase)/1000));
+    ESP_LOGI(TAG,"[性能]索引构建耗时=%d ms",(int)((t_now-t_phase)/1000));
     t_phase=t_now;
 
     g_decoder=audio_decoder_open_mp3();
@@ -358,7 +358,7 @@ static esp_err_t player_start_song(const char *path){
     g_state=MUSIC_PLAYER_PLAYING;
 
     t_now=esp_timer_get_time();
-    ESP_LOGI(TAG,"PERF decoder=%d ms total=%d ms",
+    ESP_LOGI(TAG,"[性能]解码器及音频准备耗时=%d ms 总耗时=%d ms",
              (int)((t_now-t_phase)/1000),(int)((t_now-t0)/1000));
     return ESP_OK;
 }

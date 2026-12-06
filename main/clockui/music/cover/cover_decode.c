@@ -253,7 +253,7 @@ static esp_err_t cover_decode_hw(const uint8_t *data,size_t size,
     cover_downsample_565((const uint16_t *)padded,pw,sh,dst,dw,dh);
     free(padded);
 
-    ESP_LOGI(TAG,"cover hw baseline %ux%u -> %ux%u",
+    ESP_LOGI(TAG,"基线JPEG,硬件解码并缩放: %u×%u -> %u×%u",
              (unsigned)sw,(unsigned)sh,(unsigned)dw,(unsigned)dh);
     return cover_set(out,dst,dw,dh);
 }
@@ -270,14 +270,14 @@ static esp_err_t cover_decode_sw(const uint8_t *data,size_t size,cover_image_t *
         return ESP_ERR_INVALID_SIZE;
     }
     if((uint64_t)w*(uint64_t)h>(uint64_t)COVER_MAX_SOURCE_PIXELS){
-        ESP_LOGW(TAG,"cover too large: %dx%d",w,h);
+        ESP_LOGW(TAG,"封面尺寸过大: %d×%d",w,h);
         return ESP_ERR_INVALID_SIZE;
     }
 
     stbi_uc *pixels=stbi_load_from_memory(data,(int)size,&w,&h,&comp,3);
     if(pixels==NULL){
         const char *reason=stbi_failure_reason();
-        ESP_LOGW(TAG,"software decode failed: %s",reason?reason:"?");
+        ESP_LOGW(TAG,"软件解码失败: %s",reason?reason:"?");
         return ESP_FAIL;
     }
 
@@ -294,7 +294,7 @@ static esp_err_t cover_decode_sw(const uint8_t *data,size_t size,cover_image_t *
     cover_downsample_888(pixels,(uint32_t)w,(uint32_t)h,dst,dw,dh);
     stbi_image_free(pixels);
 
-    ESP_LOGI(TAG,"cover sw %dx%d -> %ux%u",w,h,(unsigned)dw,(unsigned)dh);
+    ESP_LOGI(TAG,"软件解码结果从原图缩放: %d×%d -> %u×%u",w,h,(unsigned)dw,(unsigned)dh);
     return cover_set(out,dst,dw,dh);
 }
 
@@ -308,7 +308,7 @@ esp_err_t cover_decode_image(const uint8_t *data,size_t size,cover_image_t *out)
     if(size>=8 && data[0]==0x89 && data[1]=='P' && data[2]=='N' &&
        data[3]=='G' && data[4]==0x0D && data[5]==0x0A &&
        data[6]==0x1A && data[7]==0x0A){
-        ESP_LOGI(TAG,"cover png, use software");
+        ESP_LOGI(TAG,"PNG封面,使用软件解码");
         return cover_decode_sw(data,size,out);
     }
 
@@ -320,9 +320,9 @@ esp_err_t cover_decode_image(const uint8_t *data,size_t size,cover_image_t *out)
             if(ret==ESP_OK){
                 return ESP_OK;
             }
-            ESP_LOGW(TAG,"hw decode failed: %s, try software",esp_err_to_name(ret));
+            ESP_LOGW(TAG,"硬件解码失败: %s,使用软件解码",esp_err_to_name(ret));
         }else{
-            ESP_LOGI(TAG,"cover sof=0x%02X, use software",meta.sof);
+            ESP_LOGI(TAG,"JPEG的SOF=0x%02X,使用软件解码",meta.sof);
         }
         return cover_decode_sw(data,size,out);
     }

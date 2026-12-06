@@ -323,7 +323,7 @@ void music_ctrl_update(music_ctrl_t *ctrl,uint32_t now_ms){
         music_theme_from_cover(info->cover.data,info->cover.size,&ctrl->theme);
         int64_t t_theme=esp_timer_get_time();
 
-        ESP_LOGI(TAG,"PERF clone=%d ms theme=%d ms",
+        ESP_LOGI(TAG,"[性能]克隆歌曲信息=%d ms 解析主题色=%d ms",
                  (int)((t_clone-t_ready)/1000),(int)((t_theme-t_clone)/1000));
 
         if(info->has_lyrics && info->lyrics.count>0){

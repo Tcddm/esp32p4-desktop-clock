@@ -7,6 +7,10 @@ idf_component_register(SRCS "main.c"
                     "clockui/ui_main.c"
                     "clockui/boot/ui_boot.c"
                     "clockui/home/ui_home.c"
+                    "clockui/font/ui_font.c"
+                    "clockui/font/ui_fonts.c"
+                    "clockui/settings/settings.c"
+                    "clockui/settings/settings_page.c"
                     "clockui/notify_bar/ui_notify_bar.c"
                     "clockui/music/lyrics/lyrics_engine.c"
                     "clockui/music/parser/mpeg_frame.c"
@@ -29,6 +33,7 @@ idf_component_register(SRCS "main.c"
                     INCLUDE_DIRS "."
                     REQUIRES dht30
                     fatfs
+                    nvs_flash
                     esp_driver_sdmmc
                     esp_driver_i2s
                     esp_driver_ledc

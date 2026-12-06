@@ -30,11 +30,11 @@ esp_err_t music_cache_load(const char *path,music_cache_t *cache,
     music_cache_free(cache);
 
     int64_t t0=esp_timer_get_time();
-    ESP_LOGI(TAG,"load start: %s",path);
+    ESP_LOGI(TAG,"开始加载: %s",path);
 
     FILE *fp=fopen(path,"rb");
     if(fp==NULL){
-        ESP_LOGW(TAG,"open failed: %s",path);
+        ESP_LOGW(TAG,"打开失败: %s",path);
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -59,7 +59,7 @@ esp_err_t music_cache_load(const char *path,music_cache_t *cache,
     }
     if(data==NULL){
         fclose(fp);
-        ESP_LOGE(TAG,"no memory for %ld bytes",file_size);
+        ESP_LOGE(TAG,"内存不足,需要 %ld bytes",file_size);
         return ESP_ERR_NO_MEM;
     }
 
@@ -85,13 +85,13 @@ esp_err_t music_cache_load(const char *path,music_cache_t *cache,
 
     if(total!=(size_t)file_size){
         free(data);
-        ESP_LOGW(TAG,"load incomplete: %u/%u bytes in %d ms",
+        ESP_LOGW(TAG,"加载不完整: %u/%u bytes,耗时=%d ms",
                  (unsigned)total,(unsigned)file_size,elapsed_ms);
         return ESP_FAIL;
     }
 
     cache->data=data;
     cache->size=total;
-    ESP_LOGI(TAG,"loaded %u bytes in %d ms",(unsigned)total,elapsed_ms);
+    ESP_LOGI(TAG,"加载 %u bytes,耗时=%d ms",(unsigned)total,elapsed_ms);
     return ESP_OK;
 }

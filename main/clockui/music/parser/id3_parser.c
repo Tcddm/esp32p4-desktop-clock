@@ -1342,7 +1342,7 @@ static void id3_parse_mpeg_info(FILE *fp,long audio_start,long file_end,
     }
 
     info->duration_ms=duration_ms;
-    ESP_LOGI(TAG,"mpeg: %u Hz,%u ch,%u bps,%u ms",
+    ESP_LOGI(TAG,"MPEG: 采样率=%u Hz 声道=%u 码率=%u bps 时长=%u ms",
              (unsigned)info->sample_rate,(unsigned)info->channels,
              (unsigned)info->bitrate_bps,(unsigned)info->duration_ms);
 }
@@ -1447,17 +1447,17 @@ static esp_err_t mp3_load_file(music_parser *self,const char *path,uint32_t info
     fclose(fp);
 
     if(id3_err!=ESP_OK && id3_err!=ESP_ERR_NOT_FOUND){
-        ESP_LOGW(TAG,"id3 parse: %s",esp_err_to_name(id3_err));
+        ESP_LOGW(TAG,"ID3解析警告: %s",esp_err_to_name(id3_err));
     }
 
     if(info->has_lyrics){
-        ESP_LOGI(TAG,"lyrics: %u lines",(unsigned)info->lyrics.count);
+        ESP_LOGI(TAG,"共 %u 行歌词",(unsigned)info->lyrics.count);
     }
     if(info->album!=NULL){
-        ESP_LOGI(TAG,"album: %s",info->album);
+        ESP_LOGI(TAG,"专辑: %s",info->album);
     }
     if(info->cover.data!=NULL){
-        ESP_LOGI(TAG,"cover: %u bytes (%s)",(unsigned)info->cover.size,
+        ESP_LOGI(TAG,"封面: %u bytes (%s)",(unsigned)info->cover.size,
                  info->cover.mime!=NULL ? info->cover.mime : "?");
     }
 
@@ -1569,13 +1569,13 @@ static esp_err_t mp3_load_memory(music_parser *self,const uint8_t *data,size_t s
     }
 
     if(info->has_lyrics){
-        ESP_LOGI(TAG,"lyrics: %u lines",(unsigned)info->lyrics.count);
+        ESP_LOGI(TAG,"共 %u 行歌词",(unsigned)info->lyrics.count);
     }
     if(info->album!=NULL){
-        ESP_LOGI(TAG,"album: %s",info->album);
+        ESP_LOGI(TAG,"专辑: %s",info->album);
     }
     if(info->cover.data!=NULL){
-        ESP_LOGI(TAG,"cover: %u bytes (%s)",(unsigned)info->cover.size,
+        ESP_LOGI(TAG,"封面: %u bytes (%s)",(unsigned)info->cover.size,
                  info->cover.mime!=NULL ? info->cover.mime : "?");
     }
 

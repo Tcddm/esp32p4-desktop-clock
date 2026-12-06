@@ -185,7 +185,7 @@ esp_err_t mp3_index_build(mp3_index_t *index,const uint8_t *data,size_t size,
     index->channels=channels;
     index->total_samples=sample_index;
 
-    ESP_LOGI(TAG,"frames=%u sample_rate=%u channels=%u ms=%u",
+    ESP_LOGI(TAG,"帧数=%u 采样率=%u Hz 声道=%u 时长=%u ms",
              (unsigned)index->count,(unsigned)index->sample_rate,
              (unsigned)index->channels,
              (unsigned)mp3_index_sample_to_ms(index,index->total_samples));

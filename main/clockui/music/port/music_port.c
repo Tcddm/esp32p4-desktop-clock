@@ -24,7 +24,9 @@ esp_err_t music_port_audio_set_sample_rate(uint32_t rate){
 }
 
 void music_port_audio_unmute(void){
-    bsp_audio_unmute();
+    if(!bsp_audio_is_muted()){
+        bsp_audio_unmute();
+    }
 }
 
 void music_port_audio_mute(void){

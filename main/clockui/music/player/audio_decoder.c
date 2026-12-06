@@ -55,7 +55,7 @@ audio_decoder_t *audio_decoder_open_mp3(void){
 
     esp_audio_err_t ret=esp_audio_simple_dec_open(&cfg,&dec->handle);
     if(ret!=ESP_AUDIO_ERR_OK){
-        ESP_LOGE(TAG,"open mp3 decoder failed: %d",(int)ret);
+        ESP_LOGE(TAG,"启动MP3解码器失败: %d",(int)ret);
         free(dec->pcm);
         free(dec);
         return NULL;
@@ -129,7 +129,7 @@ esp_err_t audio_decoder_decode(audio_decoder_t *dec,const uint8_t *frame,size_t 
     }
 
     if(ret!=ESP_AUDIO_ERR_OK){
-        ESP_LOGW(TAG,"decode failed: %d",(int)ret);
+        ESP_LOGW(TAG,"解码失败: %d",(int)ret);
         return ESP_FAIL;
     }
 

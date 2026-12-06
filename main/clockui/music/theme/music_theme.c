@@ -163,7 +163,7 @@ esp_err_t music_theme_from_cover(const uint8_t *data,size_t size,music_theme_t *
     cover_image_free(&img);
 
     int64_t t2=esp_timer_get_time();
-    ESP_LOGI(TAG,"PERF decode=%d ms color=%d ms",
+    ESP_LOGI(TAG,"[性能]解码耗时=%d ms 主题色耗时=%d ms",
              (int)((t1-t0)/1000),(int)((t2-t1)/1000));
     return ESP_OK;
 }

@@ -12,6 +12,7 @@
 #include "lyrics/lyrics_widget.h"
 #include "cover/cover_decode.h"
 #include "widgets/music_controls_panel.h"
+#include "clockui/font/ui_fonts.h"
 
 static const char *TAG="LYRICS_PAGE";
 
@@ -44,8 +45,7 @@ typedef struct{
     lv_obj_t *group_btn;
     music_controls_panel_t *controls;
 
-    lv_font_t *ui_font;
-    bool owns_ui_font;
+    const lv_font_t *ui_font;
 
     const void *ttf_data;
     size_t ttf_size;
@@ -84,6 +84,11 @@ static lv_obj_t *create_plain_obj(lv_obj_t *parent){
     return obj;
 }
 
+static const lv_font_t *music_page_font(void){
+    const lv_font_t *font=ui_fonts_lv_font(UI_FONT_SMALL);
+    return (font!=NULL) ? font : &lv_font_montserrat_16;
+}
+
 static lv_obj_t *create_button(lv_obj_t *parent,lv_coord_t w,lv_coord_t h,const char *text){
     lv_obj_t *btn=lv_btn_create(parent);
     lv_obj_set_size(btn,w,h);
@@ -92,7 +97,7 @@ static lv_obj_t *create_button(lv_obj_t *parent,lv_coord_t w,lv_coord_t h,const 
 
     lv_obj_t *label=lv_label_create(btn);
     lv_label_set_text(label,text);
-    lv_obj_set_style_text_font(label,&lv_font_montserrat_14,0);
+    lv_obj_set_style_text_font(label,music_page_font(),0);
     lv_obj_center(label);
     return btn;
 }
@@ -101,7 +106,7 @@ static void content_label(page_ctx_t *ctx,const char *text){
     lv_obj_t *label=lv_label_create(ctx->content);
     lv_label_set_text(label,text);
     lv_obj_set_style_text_color(label,lv_color_hex(0x90a4ae),0);
-    lv_obj_set_style_text_font(label,&lv_font_montserrat_16,0);
+    lv_obj_set_style_text_font(label,music_page_font(),0);
     lv_obj_center(label);
 }
 
@@ -109,7 +114,7 @@ static void build_loading(page_ctx_t *ctx,const char *text){
     lv_obj_t *label=lv_label_create(ctx->content);
     lv_label_set_text(label,text);
     lv_obj_set_style_text_color(label,lv_color_hex(0x90a4ae),0);
-    lv_obj_set_style_text_font(label,&lv_font_montserrat_16,0);
+    lv_obj_set_style_text_font(label,music_page_font(),0);
     lv_obj_align(label,LV_ALIGN_CENTER,0,-16);
 
     lv_obj_t *bar=lv_bar_create(ctx->content);
@@ -218,12 +223,21 @@ static void build_info(page_ctx_t *ctx,const music_info_t *info){
         lv_obj_set_style_radius(clip,12,0);
         lv_obj_set_style_clip_corner(clip,true,0);
 
+        uint32_t sw=ctx->cover.width;
+        uint32_t sh=ctx->cover.height;
+        uint32_t zw=(uint32_t)150*256u/sw;
+        uint32_t zh=(uint32_t)150*256u/sh;
+        uint16_t zoom=(zw<zh) ? (uint16_t)zw : (uint16_t)zh;
+
         lv_obj_t *img=lv_img_create(clip);
         lv_img_set_src(img,&ctx->cover.img);
-        lv_obj_set_size(img,150,150);
-        lv_img_set_zoom(img,(uint16_t)((uint32_t)150 * 256u / ctx->cover.width));
+        lv_obj_set_size(img,sw,sh);
+        lv_img_set_zoom(img,zoom);
         lv_img_set_pivot(img,0,0);
-        lv_obj_center(img);
+
+        lv_coord_t dw=(lv_coord_t)(((uint32_t)sw*zoom)>>8);
+        lv_coord_t dh=(lv_coord_t)(((uint32_t)sh*zoom)>>8);
+        lv_obj_set_pos(img,(lv_coord_t)((150-dw)/2),(lv_coord_t)((150-dh)/2));
     }else{
         lv_obj_t *ph=create_plain_obj(ctx->content);
         lv_obj_set_size(ph,150,150);
@@ -263,7 +277,7 @@ static void build_info(page_ctx_t *ctx,const music_info_t *info){
                           (unsigned)(duration_s % 60u));
     lv_obj_set_pos(duration,176,112);
     lv_obj_set_style_text_color(duration,lv_color_hex(0x90a4ae),0);
-    lv_obj_set_style_text_font(duration,&lv_font_montserrat_14,0);
+    lv_obj_set_style_text_font(duration,ctx->ui_font,0);
 }
 
 static void page_clear_content(page_ctx_t *ctx){
@@ -549,10 +563,6 @@ static void page_delete_cb(lv_event_t *event){
     }
     cover_image_free(&ctx->cover);
 
-    if(ctx->owns_ui_font && ctx->ui_font!=NULL){
-        lv_tiny_ttf_destroy(ctx->ui_font);
-    }
-
     free(ctx);
 }
 
@@ -575,12 +585,7 @@ void music_page_show(music_ctrl_t *ctrl,const void *ttf_data,size_t ttf_size,
     ctx->ttf_size=ttf_size;
     lyrics_style_init(&ctx->style);
 
-    ctx->ui_font=lv_tiny_ttf_create_data_ex(ttf_data,ttf_size,16,32 * 1024);
-    ctx->owns_ui_font=true;
-    if(ctx->ui_font==NULL){
-        ctx->ui_font=(lv_font_t *)&lv_font_montserrat_16;
-        ctx->owns_ui_font=false;
-    }
+    ctx->ui_font=music_page_font();
 
     ctx->screen=create_root_screen();
 
@@ -610,7 +615,7 @@ void music_page_show(music_ctrl_t *ctrl,const void *ttf_data,size_t ttf_size,
     lv_obj_set_style_text_font(ctx->title,ctx->ui_font,0);
     lv_obj_align(ctx->title,LV_ALIGN_TOP_MID,0,8);
 
-    ctx->controls=music_controls_panel_create(ctx->screen,ctrl);
+    ctx->controls=music_controls_panel_create(ctx->screen,ctrl,ctx->ui_font);
     if(ctx->controls!=NULL){
         lv_obj_add_event_cb(music_controls_panel_obj(ctx->controls),tap_cb,
                             LV_EVENT_CLICKED,ctx);

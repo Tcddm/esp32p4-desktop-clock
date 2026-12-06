@@ -1,6 +1,9 @@
 #include "lyrics_widget.h"
 #include <stdlib.h>
 
+//切行前提前收尾，保证最后一个字完整高亮
+#define LYRICS_FINISH_LEAD_MS 120
+
 static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w);
 
 lv_obj_t *lyrics_widget_create(lv_obj_t * parent){
@@ -338,6 +341,23 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
     return ESP_OK;
 }
 
+static lv_coord_t lyrics_widget_step(lv_coord_t cur,lv_coord_t tgt){
+    lv_coord_t d=tgt-cur;
+    if(d==0){
+        return cur;
+    }
+
+    lv_coord_t step=d/3;
+    if(step==0){
+        step=(d>0) ? 1 : -1;
+    }
+    lv_coord_t next=cur+step;
+    if(d<=1 && d>=-1){
+        next=tgt;
+    }
+    return next;
+}
+
 static void lyrics_widget_follow(lv_obj_t *base,lv_obj_t *hl,
                                  lv_coord_t view_w,lv_coord_t width,
                                  lv_coord_t rest,lv_coord_t offset,
@@ -375,6 +395,19 @@ static void lyrics_widget_follow(lv_obj_t *base,lv_obj_t *hl,
     if(hl!=NULL){
         lv_obj_set_x(hl,*cur);
     }
+}
+
+static bool lyrics_widget_reaching_end(const lyrics_doc_t *doc,int index,uint32_t position_ms){
+    if(doc==NULL || index<0 || (size_t)index>=doc->count){
+        return false;
+    }
+
+    const lyrics_line_t *line=&doc->lines[index];
+    if(line->end_ms<=line->start_ms){
+        return false;
+    }
+
+    return ((uint64_t)position_ms+LYRICS_FINISH_LEAD_MS>=(uint64_t)line->end_ms);
 }
 
 void lyrics_widget_sync_sources(lv_obj_t *obj){
@@ -482,9 +515,11 @@ void lyrics_widget_set_position(lv_obj_t *obj,uint32_t position_ms){
         if(w->cur_line>=0 && w->cur_line<(int)w->count){
             lyrics_widget_line_t *old=&w->lines[w->cur_line];
             if(old->hl_main){
+                old->hl_main_cur=0;
                 lv_obj_set_width(old->hl_main,0);
             }
             if(old->hl_trans){
+                old->hl_trans_cur=0;
                 lv_obj_set_width(old->hl_trans,0);
             }
             old->main_cur=old->main_x;
@@ -574,29 +609,46 @@ void lyrics_widget_set_position(lv_obj_t *obj,uint32_t position_ms){
     }
 
     //更新高亮进度
-    uint32_t progress=lyrics_line_progress(w->doc,index,position_ms);
+    uint32_t progress=lyrics_line_progress_ex(w->doc,index,position_ms);
 
     //原词、翻译各自横向跟随滚动（互不联动）
     lyrics_widget_line_t *cur=&w->lines[index];
     lv_coord_t view_w=lv_obj_get_width(&w->obj);
     lv_coord_t main_off=lyrics_renderer_line_offset_x(w->renderer,index,false,progress);
+    bool finish=lyrics_widget_reaching_end(w->doc,index,position_ms);
+    if(finish){
+        main_off=cur->main_w;
+    }
 
     lyrics_widget_follow(cur->base_main,cur->hl_main,view_w,cur->main_w,
                          cur->main_x,main_off,&cur->main_cur,&cur->main_tgt);
 
     if(cur->hl_main){
-        if(lv_obj_get_width(cur->hl_main)!=main_off){
-            lv_obj_set_width(cur->hl_main,main_off);
+        if(finish){
+            cur->hl_main_cur=cur->main_w;
+        }else{
+            cur->hl_main_cur=lyrics_widget_step(cur->hl_main_cur,main_off);
+        }
+        if(lv_obj_get_width(cur->hl_main)!=cur->hl_main_cur){
+            lv_obj_set_width(cur->hl_main,cur->hl_main_cur);
         }
     }
 
     if(cur->base_trans!=NULL){
         lv_coord_t trans_off=lyrics_renderer_line_offset_x(w->renderer,index,true,progress);
+        if(finish){
+            trans_off=cur->trans_w;
+        }
         lyrics_widget_follow(cur->base_trans,cur->hl_trans,view_w,cur->trans_w,
                              cur->trans_x,trans_off,&cur->trans_cur,&cur->trans_tgt);
         if(cur->hl_trans){
-            if(lv_obj_get_width(cur->hl_trans)!=trans_off){
-                lv_obj_set_width(cur->hl_trans,trans_off);
+            if(finish){
+                cur->hl_trans_cur=cur->trans_w;
+            }else{
+                cur->hl_trans_cur=lyrics_widget_step(cur->hl_trans_cur,trans_off);
+            }
+            if(lv_obj_get_width(cur->hl_trans)!=cur->hl_trans_cur){
+                lv_obj_set_width(cur->hl_trans,cur->hl_trans_cur);
             }
         }
     }

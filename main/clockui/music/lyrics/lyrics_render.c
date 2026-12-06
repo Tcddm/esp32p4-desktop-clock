@@ -584,63 +584,6 @@ void lyrics_renderer_start_job(lyrics_renderer_t *renderer,int focus_index){
     xSemaphoreGive(g_worker_start);
 }
 
-esp_err_t lyrics_renderer_prepare(lyrics_renderer_t *renderer,const lyrics_doc_t *doc){
-    if(renderer==NULL || doc==NULL){
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    lyrics_renderer_clean(renderer);
-
-    if(doc->count==0){
-        return ESP_OK;
-    }
-
-    renderer->lines=(lyric_bitmap_t *)calloc(doc->count,sizeof(lyric_bitmap_t));
-    if(renderer->lines==NULL){
-        return ESP_ERR_NO_MEM;
-    }
-    renderer->count=doc->count;
-
-    int64_t t0=esp_timer_get_time();
-    size_t ok_count=0;
-    size_t translation_count=0;
-
-    for(size_t i=0;i<doc->count;i++){
-        const lv_font_t *font=renderer->font;
-        if(font==NULL){
-            continue;
-        }
-
-        esp_err_t err=render_text(font,doc->lines[i].text,&renderer->style,
-                                    &renderer->lines[i].main);
-        if(err!=ESP_OK){
-            ESP_LOGW(TAG,"渲染第 %u 行失败: %s",(unsigned)i,esp_err_to_name(err));
-            continue;
-        }
-        ok_count++;
-
-        if(doc->lines[i].translation!=NULL && doc->lines[i].translation[0]!='\0'){
-            const lv_font_t *translation_font=renderer->font_translation;
-            if(translation_font!=NULL){
-                err=render_text(translation_font,doc->lines[i].translation,
-                                  &renderer->style,&renderer->lines[i].translation);
-                if(err==ESP_OK){
-                    translation_count++;
-                }else{
-                    ESP_LOGW(TAG,"渲染第 %u 行翻译失败: %s",
-                             (unsigned)i,esp_err_to_name(err));
-                }
-            }
-        }
-    }
-
-    int64_t elapsed_ms=(esp_timer_get_time()-t0)/1000;
-    ESP_LOGI(TAG,"完成 %u/%u 动态歌词行( %u 行翻译),耗时=%d ms",
-             (unsigned)ok_count,(unsigned)doc->count,
-             (unsigned)translation_count,(int)elapsed_ms);
-    return (ok_count > 0) ? ESP_OK : ESP_FAIL;
-}
-
 esp_err_t lyrics_renderer_prepare_begin(lyrics_renderer_t *renderer,const lyrics_doc_t *doc){
     if(renderer==NULL || doc==NULL){
         return ESP_ERR_INVALID_ARG;
@@ -671,68 +614,6 @@ esp_err_t lyrics_renderer_prepare_begin(lyrics_renderer_t *renderer,const lyrics
     return ESP_OK;
 }
 
-esp_err_t lyrics_renderer_prepare_step(lyrics_renderer_t *renderer,int focus_index,int max_lines){
-    if(renderer==NULL || renderer->job_doc==NULL || renderer->job_done==NULL){
-        return ESP_ERR_INVALID_STATE;
-    }
-    if(renderer->job_left==0){
-        return ESP_OK;
-    }
-    if(max_lines<1){
-        max_lines=1;
-    }
-
-    int count=(int)renderer->count;
-    if(focus_index<0){
-        focus_index=0;
-    }
-    if(focus_index>=count){
-        focus_index=count-1;
-    }
-
-    for(int done=0;done<max_lines && renderer->job_left>0;done++){
-        int best=-1;
-        int best_dist=0x7FFFFFFF;
-        for(int i=0;i<count;i++){
-            if(renderer->job_done[i]){
-                continue;
-            }
-            int d=i-focus_index;
-            if(d<0){
-                d=-d;
-            }
-            if(d<best_dist){
-                best_dist=d;
-                best=i;
-            }
-        }
-        if(best<0){
-            break;
-        }
-
-        renderer->job_done[best]=1;
-        renderer->job_left--;
-
-        const lyrics_doc_t *doc=renderer->job_doc;
-        if(renderer->font!=NULL){
-            if(render_text(renderer->font,doc->lines[best].text,&renderer->style,
-                           &renderer->lines[best].main)==ESP_OK){
-                renderer->job_ok++;
-            }
-        }
-        if(doc->lines[best].translation!=NULL && doc->lines[best].translation[0]!='\0' &&
-           renderer->font_translation!=NULL){
-            render_text(renderer->font_translation,doc->lines[best].translation,
-                        &renderer->style,&renderer->lines[best].translation);
-        }
-    }
-
-    if(renderer->job_left==0){
-        ESP_LOGI(TAG,"动态歌词完成,共 %u 行",(unsigned)renderer->job_ok);
-    }
-    return ESP_OK;
-}
-
 bool lyrics_renderer_prepare_done(const lyrics_renderer_t *renderer){
     if(renderer==NULL || renderer->lock==NULL){
         return true;
@@ -752,18 +633,6 @@ bool lyrics_renderer_line_attempted(const lyrics_renderer_t *renderer,int index)
     SemaphoreHandle_t lock=(SemaphoreHandle_t)renderer->lock;
     xSemaphoreTake(lock,portMAX_DELAY);
     bool done=(renderer->job_done==NULL) ? true : (renderer->job_done[index]!=0);
-    xSemaphoreGive(lock);
-    return done;
-}
-
-bool lyrics_renderer_line_rendered(const lyrics_renderer_t *renderer,int index){
-    if(renderer==NULL || index<0 || (size_t)index>=renderer->count ||
-       renderer->lines==NULL || renderer->lock==NULL){
-        return false;
-    }
-    SemaphoreHandle_t lock=(SemaphoreHandle_t)renderer->lock;
-    xSemaphoreTake(lock,portMAX_DELAY);
-    bool done=(renderer->lines[index].main.data!=NULL);
     xSemaphoreGive(lock);
     return done;
 }

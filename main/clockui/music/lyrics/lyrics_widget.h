@@ -24,6 +24,8 @@ typedef struct {
     lv_coord_t main_tgt; //原词目标x
     lv_coord_t trans_cur; //翻译当前x
     lv_coord_t trans_tgt; //翻译目标x
+    lv_coord_t hl_main_cur; //原词高亮当前宽度
+    lv_coord_t hl_trans_cur; //翻译高亮当前宽度
     lv_obj_t *hl_main_img; //原词高亮图片
     lv_obj_t *hl_trans_img; //翻译高亮图片
     bool main_src_set; //原词图片是否已设置

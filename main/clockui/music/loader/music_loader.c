@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../parser/id3_parser.h"
+#include "../lyrics/lrc_parser.h"
 
 #define PARSER_POOL_CNT 4
 
@@ -100,7 +101,17 @@ esp_err_t music_info_clone(music_info_t *dst,const music_info_t *src){
                              line->text,line->translation)!=ESP_OK){
             goto fail;
         }
-        dst->lyrics.lines[dst->lyrics.count-1].order=line->order;
+        lyrics_line_t *cloned=&dst->lyrics.lines[dst->lyrics.count-1];
+        cloned->order=line->order;
+        cloned->char_count=line->char_count;
+        if(line->segs!=NULL && line->seg_count>0){
+            cloned->segs=(lyrics_seg_t *)malloc((size_t)line->seg_count*sizeof(lyrics_seg_t));
+            if(cloned->segs==NULL){
+                goto fail;
+            }
+            memcpy(cloned->segs,line->segs,(size_t)line->seg_count*sizeof(lyrics_seg_t));
+            cloned->seg_count=line->seg_count;
+        }
     }
     dst->has_lyrics=src->has_lyrics;
 
@@ -109,6 +120,25 @@ esp_err_t music_info_clone(music_info_t *dst,const music_info_t *src){
 fail:
     music_info_free(dst);
     return ESP_ERR_NO_MEM;
+}
+
+esp_err_t music_info_load_sidecar_lyrics(music_info_t *info,const char *media_path){
+    if(info==NULL || media_path==NULL){
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    lyrics_doc_t sidecar;
+    lyrics_doc_init(&sidecar);
+    esp_err_t err=lrc_load_sidecar(&sidecar,media_path);
+    if(err!=ESP_OK || sidecar.count==0){
+        lyrics_doc_free(&sidecar);
+        return (err!=ESP_OK) ? err : ESP_ERR_NOT_FOUND;
+    }
+
+    lyrics_doc_free(&info->lyrics);
+    info->lyrics=sidecar;
+    info->has_lyrics=true;
+    return ESP_OK;
 }
 
 void music_parser_pool_init(void){
@@ -167,6 +197,9 @@ esp_err_t music_info_load_file_ex(music_type_t type,const char *path,uint32_t fl
 
     esp_err_t err=parser->vtable->load_file(parser,path,flags,info);
     music_parser_release(parser);
+    if(err==ESP_OK && (flags & MUSIC_INFO_LYRICS)){
+        music_info_load_sidecar_lyrics(info,path);
+    }
     return err;
 }
 

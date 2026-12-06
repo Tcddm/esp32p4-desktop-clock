@@ -10,14 +10,13 @@
 #include "esp_log.h"
 
 #include "mpeg_frame.h"
+#include "../lyrics/lrc_parser.h"
 
 static const char *TAG="MP3_PARSER";
 
 #define ID3_MAX_TAG_BYTES (32u*1024u*1024u)
 #define ID3_MAX_FRAME_BYTES (8u*1024u*1024u)
 #define ID3_MAX_TEXT_BYTES (1024u*1024u)
-#define ID3_LRC_MAX_BYTES (2u*1024u*1024u)
-#define ID3_UNSYNCED_LINE_MS 5000
 #define ID3_MPEG_FRAME_MS_44K 26.122f
 
 typedef struct{
@@ -280,314 +279,13 @@ static void sb_append(strbuf_t *sb,const char *s,size_t n){
     sb->buf[sb->len]='\0';
 }
 
-static char *id3_trim_dup(const char *s,size_t len){
-    while(len>0 && (s[0]==' ' || s[0]=='\t' || s[0]=='\r')){
-        s++;
-        len--;
-    }
-    while(len>0 && (s[len-1]==' ' || s[len-1]=='\t' || s[len-1]=='\r')){
-        len--;
-    }
-    return id3_strndup(s,len);
-}
-
-static bool id3_parse_time_tag(const char *s,size_t len,uint32_t *out_ms){
-    size_t i=0;
-    uint32_t minutes=0;
-    uint32_t seconds=0;
-    uint32_t frac=0;
-    uint32_t frac_digits=0;
-    bool has_digit=false;
-
-    while(i<len && isdigit((unsigned char)s[i])){
-        minutes=minutes*10+(uint32_t)(s[i]-'0');
-        i++;
-        has_digit=true;
-    }
-    if(!has_digit || i>=len || s[i]!=':'){
-        return false;
-    }
-    i++;
-
-    has_digit=false;
-    while(i<len && isdigit((unsigned char)s[i])){
-        seconds=seconds*10+(uint32_t)(s[i]-'0');
-        i++;
-        has_digit=true;
-    }
-    if(!has_digit){
-        return false;
-    }
-
-    if(i<len && (s[i]=='.' || s[i]==':')){
-        i++;
-        while(i<len && isdigit((unsigned char)s[i]) && frac_digits<3){
-            frac=frac*10+(uint32_t)(s[i]-'0');
-            frac_digits++;
-            i++;
-        }
-    }
-    while(frac_digits<3){
-        frac*=10;
-        frac_digits++;
-    }
-
-    *out_ms=minutes*60000u+seconds*1000u+frac;
-    return true;
-}
-
-static void id3_lrc_merge(lyrics_doc_t *doc){
-    if(doc==NULL || doc->count<2){
-        return;
-    }
-
-    size_t merged=0;
-    for(size_t r=0;r<doc->count;){
-        size_t e=r+1;
-        while(e<doc->count && doc->lines[e].start_ms==doc->lines[r].start_ms){
-            e++;
-        }
-
-        if(merged!=r){
-            doc->lines[merged]=doc->lines[r];
-        }
-
-        for(size_t k=r+1;k<e;k++){
-            char *extra=doc->lines[k].text;
-            doc->lines[k].text=NULL;
-            if(extra==NULL){
-                continue;
-            }
-            if(doc->lines[merged].translation==NULL){
-                doc->lines[merged].translation=extra;
-            }else{
-                size_t a=strlen(doc->lines[merged].translation);
-                size_t b=strlen(extra);
-                char *both=(char *)malloc(a+1+b+1);
-                if(both!=NULL){
-                    memcpy(both,doc->lines[merged].translation,a);
-                    both[a]=' ';
-                    memcpy(both+a+1,extra,b+1);
-                    free(doc->lines[merged].translation);
-                    doc->lines[merged].translation=both;
-                }
-                free(extra);
-            }
-        }
-
-        merged++;
-        r=e;
-    }
-    doc->count=merged;
-}
-
-esp_err_t id3_parser_lrc_parse(lyrics_doc_t *doc,const char *lrc_utf8){
-    if(doc==NULL || lrc_utf8==NULL){
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    lyrics_doc_free(doc);
-    lyrics_doc_init(doc);
-
-    const char *p=lrc_utf8;
-    if((unsigned char)p[0]==0xEF && (unsigned char)p[1]==0xBB &&
-       (unsigned char)p[2]==0xBF){
-        p+=3;
-    }
-
-    int32_t offset_ms=0;
-
-    while(*p!='\0'){
-        const char *eol=strchr(p,'\n');
-        if(eol==NULL){
-            eol=p+strlen(p);
-        }
-
-        const char *q=p;
-        uint32_t times[16];
-        int time_count=0;
-
-        while(q<eol && *q=='['){
-            const char *close=(const char *)memchr(q+1,']',(size_t)(eol-q-1));
-            if(close==NULL){
-                break;
-            }
-
-            size_t tag_len=(size_t)(close-q-1);
-            uint32_t t_ms=0;
-            if(id3_parse_time_tag(q+1,tag_len,&t_ms)){
-                if(time_count<16){
-                    times[time_count++]=t_ms;
-                }
-            }else{
-                const char *colon=(const char *)memchr(q+1,':',tag_len);
-                if(colon!=NULL){
-                    size_t name_len=(size_t)(colon-(q+1));
-                    if(name_len==6 && memcmp(q+1,"offset",6)==0){
-                        char tmp[32];
-                        size_t n=(size_t)(close-colon-1);
-                        if(n>sizeof(tmp)-1){
-                            n=sizeof(tmp)-1;
-                        }
-                        memcpy(tmp,colon+1,n);
-                        tmp[n]='\0';
-                        offset_ms=(int32_t)strtol(tmp,NULL,10);
-                    }
-                }
-            }
-            q=close+1;
-        }
-
-        char *text=id3_trim_dup(q,(size_t)(eol-q));
-        if(text==NULL){
-            lyrics_doc_free(doc);
-            return ESP_ERR_NO_MEM;
-        }
-
-        for(int i=0;i<time_count;i++){
-            esp_err_t err=lyrics_doc_append(doc,times[i],0,text,NULL);
-            if(err!=ESP_OK){
-                free(text);
-                lyrics_doc_free(doc);
-                return err;
-            }
-        }
-        free(text);
-
-        p=(*eol=='\n') ? eol+1 : eol;
-    }
-
-    if(doc->count==0){
-        lyrics_doc_free(doc);
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    if(offset_ms!=0){
-        for(size_t i=0;i<doc->count;i++){
-            int64_t v=(int64_t)doc->lines[i].start_ms+offset_ms;
-            doc->lines[i].start_ms=(v<0) ? 0 : (uint32_t)v;
-        }
-    }
-
-    lyrics_doc_sort(doc);
-    id3_lrc_merge(doc);
-    lyrics_doc_finalize(doc);
-    return ESP_OK;
-}
-
-esp_err_t id3_parser_plain_parse(lyrics_doc_t *doc,const char *text,uint32_t line_ms){
-    if(doc==NULL || text==NULL){
-        return ESP_ERR_INVALID_ARG;
-    }
-    if(line_ms==0){
-        line_ms=ID3_UNSYNCED_LINE_MS;
-    }
-
-    lyrics_doc_free(doc);
-    lyrics_doc_init(doc);
-
-    const char *p=text;
-    if((unsigned char)p[0]==0xEF && (unsigned char)p[1]==0xBB &&
-       (unsigned char)p[2]==0xBF){
-        p+=3;
-    }
-
-    uint32_t index=0;
-    while(*p!='\0'){
-        const char *eol=strchr(p,'\n');
-        if(eol==NULL){
-            eol=p+strlen(p);
-        }
-
-        char *line=id3_trim_dup(p,(size_t)(eol-p));
-        if(line==NULL){
-            lyrics_doc_free(doc);
-            return ESP_ERR_NO_MEM;
-        }
-
-        if(line[0]!='\0'){
-            uint32_t start=(uint32_t)((uint64_t)index*line_ms);
-            esp_err_t err=lyrics_doc_append(doc,start,start+line_ms,line,NULL);
-            if(err!=ESP_OK){
-                free(line);
-                lyrics_doc_free(doc);
-                return err;
-            }
-            index++;
-        }
-        free(line);
-
-        p=(*eol=='\n') ? eol+1 : eol;
-    }
-
-    if(doc->count==0){
-        lyrics_doc_free(doc);
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    lyrics_doc_finalize(doc);
-    return ESP_OK;
-}
-
-esp_err_t id3_parser_lrc_load_file(lyrics_doc_t *doc,const char *path){
-    if(doc==NULL || path==NULL){
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    FILE *fp=fopen(path,"rb");
-    if(fp==NULL){
-        return ESP_ERR_NOT_FOUND;
-    }
-
-    if(fseek(fp,0,SEEK_END)!=0){
-        fclose(fp);
-        return ESP_FAIL;
-    }
-    long size=ftell(fp);
-    if(size<=0 || size>(long)ID3_LRC_MAX_BYTES){
-        fclose(fp);
-        return ESP_ERR_INVALID_SIZE;
-    }
-    if(fseek(fp,0,SEEK_SET)!=0){
-        fclose(fp);
-        return ESP_FAIL;
-    }
-
-    char *buf=(char *)malloc((size_t)size+1);
-    if(buf==NULL){
-        fclose(fp);
-        return ESP_ERR_NO_MEM;
-    }
-
-    size_t rd=fread(buf,1,(size_t)size,fp);
-    fclose(fp);
-    if(rd!=(size_t)size){
-        free(buf);
-        return ESP_FAIL;
-    }
-    buf[size]='\0';
-
-    esp_err_t err=id3_parser_lrc_parse(doc,buf);
-    free(buf);
-    return err;
-}
-
 static esp_err_t doc_from_text(music_info_t *info,const char *text){
     if(text==NULL){
         return ESP_ERR_INVALID_ARG;
     }
 
-    lyrics_doc_t *doc=&info->lyrics;
-    esp_err_t err=id3_parser_lrc_parse(doc,text);
-    if(err==ESP_OK && doc->count>0){
-        info->has_lyrics=true;
-        return ESP_OK;
-    }
-
-    lyrics_doc_free(doc);
-    lyrics_doc_init(doc);
-    err=id3_parser_plain_parse(doc,text,ID3_UNSYNCED_LINE_MS);
-    if(err==ESP_OK && doc->count>0){
+    esp_err_t err=lrc_parse_auto(&info->lyrics,text,LRC_UNSYNCED_LINE_MS);
+    if(err==ESP_OK && info->lyrics.count>0){
         info->has_lyrics=true;
     }
     return err;
@@ -754,7 +452,7 @@ static esp_err_t parse_sylt(music_info_t *info,const uint8_t *data,size_t len){
         return ESP_ERR_NOT_FOUND;
     }
 
-    esp_err_t err=id3_parser_lrc_parse(&info->lyrics,sb.buf);
+    esp_err_t err=lrc_parse(&info->lyrics,sb.buf);
     if(err==ESP_OK && info->lyrics.count>0){
         info->has_lyrics=true;
     }

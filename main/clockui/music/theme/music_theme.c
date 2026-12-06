@@ -10,6 +10,9 @@ static const char *TAG="MUSIC_THEME";
 #define BIN_COUNT (256 >> BIN_SHIFT)
 #define BIN_IDX(r,g,b)  (((size_t)(r)*BIN_COUNT+(size_t)(g))*BIN_COUNT+(size_t)(b))
 #define MIN(a,b) ((a)<(b) ? (a) : (b))
+#define MAX(a,b) ((a)>(b) ? (a) : (b))
+#define ACCENT_SAT_MIN 250   //低于该饱和度视为灰色，不作为强调色(0~1000)
+#define ACCENT_SCORE_BASE 150 //打分时面积权重基数(0.15)，越大越偏向面积
 
 typedef struct {
     uint32_t r,g,b;
@@ -70,11 +73,23 @@ static uint32_t cover_calc_most_freq_rgb565(const cover_image_t *cover){
     memset(bins,0,bytes);
 
     const uint16_t *p16=(const uint16_t *)cover->img.data;
-    size_t total_pixel=(size_t)cover->width*cover->height;
+    size_t w=cover->width;
+    size_t h=cover->height;
+    size_t total_pixel=w*h;
+
+    //跳过外侧约8%，降低边框/背景干扰
+    size_t margin_x=w/12;
+    size_t margin_y=h/12;
 
     //跳采，每4像素采1个
     const size_t step=4;
     for(size_t i=0;i<total_pixel;i+=step){
+        size_t x=i%w;
+        size_t y=i/w;
+        if(x<margin_x || x>=w-margin_x || y<margin_y || y>=h-margin_y){
+            continue;
+        }
+
         uint16_t c565=p16[i];
         uint8_t r,g,b;
         rgb565_to_rgb888(c565,&r,&g,&b);
@@ -89,9 +104,13 @@ static uint32_t cover_calc_most_freq_rgb565(const cover_image_t *cover){
         bins[BIN_IDX(br,bg,bb)].cnt++;
     }
 
-    //找出频次最高，亮度适中的桶，跳过太黑/太白
-    uint32_t best_cnt=0;
+    //面积 × 鲜艳度加权，选最醒目且不过黑/过白的颜色
+    uint64_t best_score=0;
     uint8_t best_r=0,best_g=0,best_b=0;
+
+    //回退候选：最高频的中亮度颜色（与原逻辑一致）
+    uint32_t fb_cnt=0;
+    uint8_t fb_r=0,fb_g=0,fb_b=0;
 
     for(int sr=0;sr<BIN_COUNT;sr++){
         for(int sg=0;sg<BIN_COUNT;sg++){
@@ -106,13 +125,31 @@ static uint32_t cover_calc_most_freq_rgb565(const cover_image_t *cover){
                 uint8_t ab=bin->b/bin->cnt;
                 uint8_t lu=calc_luma(ar,ag,ab);
 
-                //过滤死黑，死白噪点，只选中等亮度的颜色作为主题色
+                //过滤死黑，死白噪点
                 if(lu<30 || lu>220){
                     continue;
                 }
 
-                if(bin->cnt > best_cnt){
-                    best_cnt=bin->cnt;
+                if(bin->cnt>fb_cnt){
+                    fb_cnt=bin->cnt;
+                    fb_r=ar;
+                    fb_g=ag;
+                    fb_b=ab;
+                }
+
+                uint8_t maxc=MAX(ar,MAX(ag,ab));
+                uint8_t minc=MIN(ar,MIN(ag,ab));
+                if(maxc==0){
+                    continue;
+                }
+                uint32_t sat=(uint32_t)(maxc-minc)*1000u/maxc;
+                if(sat<ACCENT_SAT_MIN){
+                    continue;
+                }
+
+                uint64_t score=(uint64_t)bin->cnt*(ACCENT_SCORE_BASE+sat);
+                if(score>best_score){
+                    best_score=score;
                     best_r=ar;
                     best_g=ag;
                     best_b=ab;
@@ -122,9 +159,12 @@ static uint32_t cover_calc_most_freq_rgb565(const cover_image_t *cover){
     }
 
     free(bins);
-    //没找到合适颜色，回退
-    if(best_cnt==0){
-        return 0xffd166;
+    //没找到彩色，回退到最高频中亮度颜色
+    if(best_score==0){
+        if(fb_cnt==0){
+            return 0xffd166;
+        }
+        return ((uint32_t)fb_r << 16) | ((uint32_t)fb_g << 8) | fb_b;
     }
     return ((uint32_t)best_r << 16) | ((uint32_t)best_g << 8) | best_b;
 }

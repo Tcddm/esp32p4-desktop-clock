@@ -36,13 +36,9 @@ void lyrics_renderer_clean(lyrics_renderer_t *renderer);
 void lyrics_renderer_destroy(lyrics_renderer_t *renderer);
 
 
-esp_err_t lyrics_renderer_prepare(lyrics_renderer_t *renderer,const lyrics_doc_t *doc);
-
 esp_err_t lyrics_renderer_prepare_begin(lyrics_renderer_t *renderer,const lyrics_doc_t *doc);
-esp_err_t lyrics_renderer_prepare_step(lyrics_renderer_t *renderer,int focus_index,int max_lines);
 bool lyrics_renderer_prepare_done(const lyrics_renderer_t *renderer);
 bool lyrics_renderer_line_attempted(const lyrics_renderer_t *renderer,int index);
-bool lyrics_renderer_line_rendered(const lyrics_renderer_t *renderer,int index);
 
 esp_err_t lyrics_render_worker_init(void);
 void lyrics_renderer_start_job(lyrics_renderer_t *renderer,int focus_index);

@@ -77,6 +77,7 @@ esp_err_t music_info_load_file_ex(music_type_t type,const char *path,uint32_t fl
                                   music_info_t *info);
 esp_err_t music_info_load_memory(music_type_t type,const uint8_t *data,size_t size,
                                  uint32_t flags,music_info_t *info);
+esp_err_t music_info_load_sidecar_lyrics(music_info_t *info,const char *media_path);
 
 #ifdef __cplusplus
 }

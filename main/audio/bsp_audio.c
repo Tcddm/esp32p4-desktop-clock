@@ -29,12 +29,22 @@
 #define BSP_SD1_LDO_MV 3300
 #define BSP_AUDIO_DEFAULT_VOLUME 2
 
+//音量曲线：0~100映射为dB线性数字增益，100%对应BSP_AUDIO_MAX_DB，0为静音
+//v1:PAM8406约+24dB增益，100%只给-24dB以留约4dB余量，v2改硬件后只需调小HW_GAIN
+#define BSP_AUDIO_HW_GAIN_DB 24.0f
+#define BSP_AUDIO_TARGET_TOTAL_DB 0.0f
+#define BSP_AUDIO_MAX_DB (BSP_AUDIO_TARGET_TOTAL_DB - BSP_AUDIO_HW_GAIN_DB)
+#define BSP_AUDIO_MIN_DB (-48.0f)
+#define BSP_AUDIO_GAIN_ONE 16384 //Q14
+
 static const char *TAG="BSP_AUDIO";
 static i2s_chan_handle_t tx_chan=NULL;
 static uint8_t g_volume=BSP_AUDIO_DEFAULT_VOLUME;
 static bool g_muted=false;
 static int16_t *g_gain_buf=NULL;
 static size_t g_gain_samples=0;
+static uint16_t g_gain_q14[101];
+static bool g_gain_ready=false;
 
 static esp_ldo_channel_handle_t g_sd1_ldo_chan=NULL;
 
@@ -81,10 +91,38 @@ static esp_err_t audio_gain_ensure(size_t samples){
     return ESP_OK;
 }
 
+static void volume_table_init(void){
+    if(g_gain_ready){
+        return;
+    }
+
+    for(int v=0;v<=100;v++){
+        if(v==0){
+            g_gain_q14[v]=0;
+            continue;
+        }
+
+        float t=(float)v/100.0f;
+        float db=BSP_AUDIO_MIN_DB+t*(BSP_AUDIO_MAX_DB-BSP_AUDIO_MIN_DB);
+        float g=powf(10.0f,db/20.0f);
+        uint32_t q=(uint32_t)(g*BSP_AUDIO_GAIN_ONE+0.5f);
+        if(q>(uint32_t)BSP_AUDIO_GAIN_ONE){
+            q=BSP_AUDIO_GAIN_ONE;
+        }
+        g_gain_q14[v]=(uint16_t)q;
+    }
+
+    g_gain_ready=true;
+}
+
 static esp_err_t audio_write(const void *data,size_t bytes){
     const uint8_t *out=(const uint8_t *)data;
 
-    if(g_volume<100 && bytes>=2){
+    if(!g_gain_ready){
+        volume_table_init();
+    }
+
+    if(bytes>=2){
         size_t samples=bytes/2;
         esp_err_t gain_ret=audio_gain_ensure(samples);
         if(gain_ret!=ESP_OK){
@@ -93,10 +131,11 @@ static esp_err_t audio_write(const void *data,size_t bytes){
         }
 
         const int16_t *src=(const int16_t *)data;
-        int32_t vol=(int32_t)g_volume;
+        uint8_t vol=(g_volume>100) ? 100 : g_volume;
+        int32_t gain=(int32_t)g_gain_q14[vol];
 
         for(size_t i=0;i<samples;i++){
-            int32_t v=(int32_t)src[i]*vol/100;
+            int32_t v=((int32_t)src[i]*gain+(1<<13))>>14;
             if(v>32767){
                 v=32767;
             }else if(v<-32768){
@@ -196,6 +235,7 @@ static void bsp_audio_play_silence(uint32_t duration_ms){
 }
 
 esp_err_t bsp_audio_init(void){
+    volume_table_init();
     ESP_LOGI(TAG,"初始化DAC和功放控制脚");
 
     gpio_config_t ctrl_conf={

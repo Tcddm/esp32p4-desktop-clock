@@ -12,7 +12,8 @@ extern "C" {
 
 typedef struct music_controls_panel music_controls_panel_t;
 
-music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_t *ctrl);
+music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_t *ctrl,
+                                                     const lv_font_t *font);
 void music_controls_panel_destroy(music_controls_panel_t *panel);
 
 lv_obj_t *music_controls_panel_obj(music_controls_panel_t *panel);

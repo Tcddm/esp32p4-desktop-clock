@@ -156,11 +156,12 @@ static void cover_downsample_888(const uint8_t *src,uint32_t sw,uint32_t sh,
     }
 }
 
-static void cover_downsample_565(const uint16_t *src,uint32_t sw,uint32_t sh,
+static void cover_downsample_565(const uint16_t *src,uint32_t stride,
+                                 uint32_t sw,uint32_t sh,
                                  uint16_t *dst,uint32_t dw,uint32_t dh){
     for(uint32_t y=0;y<dh;y++){
         uint32_t sy=(uint32_t)(((uint64_t)y*sh)/dh);
-        const uint16_t *row=src+(size_t)sy*sw;
+        const uint16_t *row=src+(size_t)sy*stride;
         uint16_t *out=dst+(size_t)y*dw;
         for(uint32_t x=0;x<dw;x++){
             uint32_t sx=(uint32_t)(((uint64_t)x*sw)/dw);
@@ -250,7 +251,7 @@ static esp_err_t cover_decode_hw(const uint8_t *data,size_t size,
         return ESP_ERR_NO_MEM;
     }
 
-    cover_downsample_565((const uint16_t *)padded,pw,sh,dst,dw,dh);
+    cover_downsample_565((const uint16_t *)padded,pw,sw,sh,dst,dw,dh);
     free(padded);
 
     ESP_LOGI(TAG,"基线JPEG,硬件解码并缩放: %u×%u -> %u×%u",

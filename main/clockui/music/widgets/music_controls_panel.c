@@ -110,7 +110,8 @@ static void seek_released_cb(lv_event_t *event){
     }
 }
 
-music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_t *ctrl){
+music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_t *ctrl,
+                                                     const lv_font_t *font){
     if(parent==NULL || ctrl==NULL){
         return NULL;
     }
@@ -184,7 +185,7 @@ music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_
 
     panel->time_label=lv_label_create(seek_row);
     lv_label_set_text(panel->time_label,"0:00 / 0:00");
-    lv_obj_set_style_text_font(panel->time_label,&lv_font_montserrat_14,0);
+    lv_obj_set_style_text_font(panel->time_label,font,0);
     lv_obj_set_style_text_color(panel->time_label,lv_color_hex(0x90a4ae),0);
     lv_obj_set_style_text_align(panel->time_label,LV_TEXT_ALIGN_RIGHT,0);
     lv_obj_set_width(panel->time_label,LV_SIZE_CONTENT);

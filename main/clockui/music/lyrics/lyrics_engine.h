@@ -12,10 +12,18 @@ extern "C" {
 
 typedef struct{
     uint32_t start_ms;
+    uint16_t char_index;
+} lyrics_seg_t;
+
+typedef struct{
+    uint32_t start_ms;
     uint32_t end_ms;
     uint32_t order;
     char *text;
     char *translation;
+    lyrics_seg_t *segs;
+    uint16_t seg_count;
+    uint16_t char_count;
 } lyrics_line_t;
 
 typedef struct{
@@ -33,6 +41,7 @@ void lyrics_doc_finalize(lyrics_doc_t *doc);
 
 int lyrics_line_at(const lyrics_doc_t *doc,uint32_t t_ms);
 uint32_t lyrics_line_progress(const lyrics_doc_t *doc,int index,uint32_t t_ms);
+uint32_t lyrics_line_progress_ex(const lyrics_doc_t *doc,int index,uint32_t t_ms);
 
 #ifdef __cplusplus
 }

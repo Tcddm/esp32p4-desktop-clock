@@ -320,6 +320,12 @@ static esp_err_t player_start_song(const char *path){
         return err;
     }
     g_info_valid=true;
+
+    if(music_port_sd_lock(1000)){
+        music_info_load_sidecar_lyrics(&g_info,path);
+        music_port_sd_unlock();
+    }
+
     t_now=esp_timer_get_time();
     ESP_LOGI(TAG,"[性能]加载信息耗时=%d ms",(int)((t_now-t_phase)/1000));
     t_phase=t_now;

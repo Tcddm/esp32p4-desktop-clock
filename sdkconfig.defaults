@@ -39,3 +39,6 @@ CONFIG_ESP_HOSTED_HOST_SPI_CLK_MHZ=10
 # Hosted BLE: off for now (enable later when needed)
 # CONFIG_ESP_HOSTED_HOST_FEAT_BT is not set
 # CONFIG_BT_ENABLED is not set
+
+# WiFi feature auto-init registers RPC/event handlers; radio start still deferred to app
+CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_AUTO_INIT=y

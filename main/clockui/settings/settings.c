@@ -57,6 +57,7 @@ static const settings_def_t g_defs[SET_KEY_COUNT]={
     [SET_KEY_BRIGHTNESS]={"bright",SET_TYPE_U8,100,5,100,"%",apply_brightness},
     [SET_KEY_VOLUME]={"vol",SET_TYPE_U8,40,0,100,"%",apply_volume},
     [SET_KEY_MUTE]={"mute",SET_TYPE_BOOL,0,0,1,NULL,apply_mute},
+    [SET_KEY_WIFI_AUTO]={"wifi_auto",SET_TYPE_BOOL,1,0,1,NULL,NULL},
 };
 
 static uint16_t g_values[SET_KEY_COUNT];
@@ -465,6 +466,14 @@ bool settings_get_mute(void){
 
 esp_err_t settings_set_mute(bool mute,bool save){
     return settings_set(SET_KEY_MUTE,mute ? 1 : 0,save);
+}
+
+bool settings_get_wifi_auto(void){
+    return settings_get(SET_KEY_WIFI_AUTO)!=0;
+}
+
+esp_err_t settings_set_wifi_auto(bool auto_connect,bool save){
+    return settings_set(SET_KEY_WIFI_AUTO,auto_connect ? 1 : 0,save);
 }
 
 esp_err_t settings_save(void){

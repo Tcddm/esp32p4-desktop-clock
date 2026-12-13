@@ -6,6 +6,7 @@
 
 #include "clockui/font/ui_fonts.h"
 #include "clockui/settings/settings.h"
+#include "clockui/settings/wifi/wifi_ui.h"
 #include "esp_log.h"
 
 #include "freertos/FreeRTOS.h"
@@ -30,7 +31,12 @@ typedef struct{
     const char *name;
     const settings_item_t *items;
     size_t count;
+    void (*build)(lv_obj_t *parent);
 } settings_category_t;
+
+static const settings_item_t g_net_items[]={
+    {SET_KEY_WIFI_AUTO,"自动连接"}
+};
 
 static const settings_item_t g_display_items[]={
     {SET_KEY_BRIGHTNESS,"亮度"}
@@ -42,8 +48,9 @@ static const settings_item_t g_audio_items[]={
 };
 
 static const settings_category_t g_categories[]={
-    {"显示",g_display_items,sizeof(g_display_items)/sizeof(g_display_items[0])},
-    {"声音",g_audio_items,sizeof(g_audio_items)/sizeof(g_audio_items[0])}
+    {"网络",g_net_items,sizeof(g_net_items)/sizeof(g_net_items[0]),wifi_ui_build},
+    {"显示",g_display_items,sizeof(g_display_items)/sizeof(g_display_items[0]),NULL},
+    {"声音",g_audio_items,sizeof(g_audio_items)/sizeof(g_audio_items[0]),NULL}
 };
 
 typedef struct{
@@ -199,6 +206,9 @@ static void settings_page_build_content(int index){
     }
 
     const settings_category_t *category=&g_categories[index];
+    if(category->build!=NULL){
+        category->build(g_page.content);
+    }
     for(size_t i=0;i<category->count;i++){
         const settings_item_t *item=&category->items[i];
         settings_meta_t meta;

@@ -11,6 +11,8 @@ idf_component_register(SRCS "main.c"
                     "clockui/font/ui_fonts.c"
                     "clockui/settings/settings.c"
                     "clockui/settings/settings_page.c"
+                    "clockui/settings/wifi/wifi_ui.c"
+                    "clockui/settings/wifi/settings_wifi.c"
                     "clockui/notify_bar/ui_notify_bar.c"
                     "clockui/music/lyrics/lyrics_engine.c"
                     "clockui/music/lyrics/lrc_parser.c"
@@ -31,8 +33,10 @@ idf_component_register(SRCS "main.c"
                     "clockui/music/music_app.c"
                     "clockui/music/music_page.c"
                     "clockui/music/theme/music_theme.c"
+                    "net/net_wifi.c"
                     INCLUDE_DIRS "."
                     REQUIRES dht30
+                    esp_hosted
                     fatfs
                     nvs_flash
                     esp_driver_sdmmc
@@ -40,4 +44,7 @@ idf_component_register(SRCS "main.c"
                     esp_driver_ledc
                     esp_driver_jpeg
                     esp_hw_support
+                    esp_wifi
+                    esp_netif
+                    esp_event
 )

@@ -11,6 +11,9 @@
 #include "clockui/music/music_app.h"
 #include "clockui/music/player/music_player.h"
 #include "clockui/settings/settings.h"
+#include "clockui/settings/wifi/settings_wifi.h"
+#include "esp_event.h"
+#include "net/net_wifi.h"
 
 static const char *TAG="MAIN";
 
@@ -34,6 +37,7 @@ void app_main(void){
         ret=nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
 
     bsp_audio_ldo_init();
     ESP_ERROR_CHECK(bsp_audio_init());
@@ -50,12 +54,22 @@ void app_main(void){
     }
     settings_apply_all();
 
+    esp_err_t net_ret=net_wifi_init();
+    if(net_ret!=ESP_OK){
+        ESP_LOGW(TAG,"net wifi init: %s",esp_err_to_name(net_ret));
+    }else{
+        esp_err_t boot_ret=settings_wifi_boot();
+        if(boot_ret!=ESP_OK){
+            ESP_LOGI(TAG,"wifi auto connect: %s",esp_err_to_name(boot_ret));
+        }
+    }
+
     ESP_LOGI(TAG,"BSP完成");
 
     ESP_ERROR_CHECK(bsp_lvgl_init());
     ESP_ERROR_CHECK(music_player_init());
     ESP_ERROR_CHECK(start_ui());
-    
+
     while(1){
         vTaskDelay(pdMS_TO_TICKS(1000));
     }

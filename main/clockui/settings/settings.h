@@ -9,6 +9,7 @@ typedef enum{
     SET_KEY_BRIGHTNESS=0,
     SET_KEY_VOLUME,
     SET_KEY_MUTE,
+    SET_KEY_WIFI_AUTO,
     SET_KEY_COUNT
 } settings_key_t;
 
@@ -41,6 +42,8 @@ uint8_t settings_get_volume(void);
 esp_err_t settings_set_volume(uint8_t percent,bool save);
 bool settings_get_mute(void);
 esp_err_t settings_set_mute(bool mute,bool save);
+bool settings_get_wifi_auto(void);
+esp_err_t settings_set_wifi_auto(bool auto_connect,bool save);
 
 esp_err_t settings_save(void);
 esp_err_t settings_flush(uint32_t timeout_ms);

@@ -1,3 +1,6 @@
+#include <stdlib.h>
+#include <time.h>
+
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -14,6 +17,7 @@
 #include "clockui/settings/wifi/settings_wifi.h"
 #include "esp_event.h"
 #include "net/net_wifi.h"
+#include "net/net_time.h"
 
 static const char *TAG="MAIN";
 
@@ -39,6 +43,9 @@ void app_main(void){
     ESP_ERROR_CHECK(ret);
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
+    setenv("TZ","CST-8",1);
+    tzset();
+
     bsp_audio_ldo_init();
     ESP_ERROR_CHECK(bsp_audio_init());
 
@@ -58,6 +65,7 @@ void app_main(void){
     if(net_ret!=ESP_OK){
         ESP_LOGW(TAG,"net wifi init: %s",esp_err_to_name(net_ret));
     }else{
+        net_time_init();
         esp_err_t boot_ret=settings_wifi_boot();
         if(boot_ret!=ESP_OK){
             ESP_LOGI(TAG,"wifi auto connect: %s",esp_err_to_name(boot_ret));

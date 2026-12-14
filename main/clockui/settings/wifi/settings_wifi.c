@@ -1,6 +1,11 @@
 #include "settings_wifi.h"
 
+#include <string.h>
+
 #include "clockui/settings/settings.h"
+#include "esp_log.h"
+
+static const char *TAG="SETTINGS_WIFI";
 
 esp_err_t settings_wifi_boot(void){
     if(!settings_get_wifi_auto()){
@@ -11,9 +16,11 @@ esp_err_t settings_wifi_boot(void){
     char pwd[65];
     esp_err_t err=net_wifi_cred_load(ssid,sizeof(ssid),pwd,sizeof(pwd),NULL);
     if(err!=ESP_OK){
+        ESP_LOGI(TAG,"无已保存WiFi: %s",esp_err_to_name(err));
         return err;
     }
 
+    ESP_LOGI(TAG,"自动连接: %s pwd_len=%u",ssid,(unsigned)strlen(pwd));
     return net_wifi_connect(ssid,pwd);
 }
 

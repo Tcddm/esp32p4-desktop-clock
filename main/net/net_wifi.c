@@ -2,6 +2,9 @@
 
 #include <stdlib.h>
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -14,10 +17,14 @@
 
 static const char *TAG="NET_WIFI";
 
+static SemaphoreHandle_t g_sta_start_sem;
+
 #define NET_SCAN_MAX 15
 #define NET_SCAN_TIMEOUT 30000
 #define NET_CONN_TIMEOUT 10000
 #define NET_CONN_MAX_RETRY 5
+#define NET_CONN_AUTH_RETRY 2
+#define NET_CONN_AUTH_RETRY_MS 2000
 #define NET_DHCP_TIMEOUT 5000
 
 #define NET_NAMESPACE "net"
@@ -142,6 +149,12 @@ static inline void wifi_event_handle_scan_done(void){
 static void wifi_event_cb(void *arg,esp_event_base_t base,
                           int32_t id,void *data){
     if(base==WIFI_EVENT){
+        if(id==WIFI_EVENT_STA_START){
+            set_conn_state(NET_CONN_READY);
+            if(g_sta_start_sem!=NULL){
+                xSemaphoreGive(g_sta_start_sem);
+            }
+        }
         if(id==WIFI_EVENT_SCAN_DONE){
             esp_timer_stop(g_timeout);
             wifi_event_handle_scan_done();
@@ -160,11 +173,18 @@ static void wifi_event_cb(void *arg,esp_event_base_t base,
             esp_timer_stop(g_dhcp_timer);
             if(!g_user_disconnect && g_have_target){
                 if(dis->reason==WIFI_REASON_AUTH_FAIL ||
-                    dis->reason==WIFI_REASON_ASSOC_FAIL ||
-                    dis->reason==WIFI_REASON_NO_AP_FOUND){
+                    dis->reason==WIFI_REASON_ASSOC_FAIL){
+                    if(g_retry<NET_CONN_AUTH_RETRY){
+                        g_retry++;
+                        ESP_LOGI(TAG,"认证/关联失败，重试 %u/%u",(unsigned)g_retry,(unsigned)NET_CONN_AUTH_RETRY);
+                        esp_timer_start_once(g_retry_timer,(uint64_t)NET_CONN_AUTH_RETRY_MS*1000);
+                    }else{
+                        ESP_LOGW(TAG,"认证失败，停止重试");
+                        g_retry=NET_CONN_MAX_RETRY;
+                    }
+                }else if(dis->reason==WIFI_REASON_NO_AP_FOUND){
                     g_retry=NET_CONN_MAX_RETRY;
-                }
-                if(g_retry<NET_CONN_MAX_RETRY){
+                }else if(g_retry<NET_CONN_MAX_RETRY){
                     g_retry++;
                     esp_timer_start_once(g_retry_timer,(uint64_t)NET_CONN_TIMEOUT*1000);
                 }
@@ -196,8 +216,15 @@ static void wifi_event_cb(void *arg,esp_event_base_t base,
             bool same=(g_cred_valid &&
                        strcmp(g_cred.ssid,ssid_copy)==0 &&
                        strcmp(g_cred.pass,pwd_copy)==0);
-            if(!same && net_wifi_cred_save(ssid_copy,pwd_copy,true)!=ESP_OK){
-                ESP_LOGW(TAG,"保存WiFi凭证失败");
+            if(same){
+                ESP_LOGI(TAG,"WiFi凭证未变: %s",ssid_copy);
+            }else{
+                esp_err_t save_err=net_wifi_cred_save(ssid_copy,pwd_copy,true);
+                if(save_err!=ESP_OK){
+                    ESP_LOGW(TAG,"保存WiFi凭证失败: %s",esp_err_to_name(save_err));
+                }else{
+                    ESP_LOGI(TAG,"已保存WiFi: %s pwd_len=%u",ssid_copy,(unsigned)strlen(pwd_copy));
+                }
             }
         }
     }
@@ -217,6 +244,8 @@ static void scan_timeout_cb(void *arg){
 static void conn_timeout_cb(void *arg){
     (void)arg;
     if(get_conn_state()==NET_CONN_FAILED && !g_user_disconnect && g_retry<NET_CONN_MAX_RETRY){
+        ESP_LOGI(TAG,"重试连接WiFi (%u/%u)",(unsigned)g_retry,(unsigned)NET_CONN_MAX_RETRY);
+        set_conn_state(NET_CONN_CONNECTING);
         esp_wifi_connect();
     }
 }
@@ -435,12 +464,23 @@ esp_err_t net_wifi_init(void){
         return err;
     }
 
+    if(g_sta_start_sem==NULL){
+        g_sta_start_sem=xSemaphoreCreateBinary();
+        if(g_sta_start_sem==NULL){
+            return ESP_ERR_NO_MEM;
+        }
+    }
+
     err=esp_wifi_start();
     if(err!=ESP_OK){
         return err;
     }
 
-    g_conn=NET_CONN_READY;
+    if(g_sta_start_sem!=NULL &&
+       xSemaphoreTake(g_sta_start_sem,pdMS_TO_TICKS(2000))!=pdTRUE){
+        ESP_LOGW(TAG,"等待STA_START超时");
+    }
+    set_conn_state(NET_CONN_READY);
 
     net_cred_load_nvs();
 
@@ -533,12 +573,7 @@ esp_err_t net_wifi_connect(const char *ssid,const char *pwd){
 
     esp_err_t err=esp_wifi_set_config(WIFI_IF_STA,&wc);
     if(err!=ESP_OK){
-        set_conn_state(NET_CONN_FAILED);
-        return err;
-    }
-
-    err=esp_wifi_connect();
-    if(err!=ESP_OK){
+        ESP_LOGW(TAG,"设置WiFi配置失败: %s",esp_err_to_name(err));
         set_conn_state(NET_CONN_FAILED);
         return err;
     }
@@ -554,6 +589,15 @@ esp_err_t net_wifi_connect(const char *ssid,const char *pwd){
     memcpy(g_cur_ssid,ssid_copy,sizeof(g_cur_ssid));
     g_pending_save=true;
     portEXIT_CRITICAL(&g_lock);
+
+    ESP_LOGI(TAG,"连接WiFi: %s pwd_len=%u open=%d",ssid_copy,(unsigned)strlen(pwd_copy),open ? 1 : 0);
+
+    err=esp_wifi_connect();
+    if(err!=ESP_OK){
+        ESP_LOGW(TAG,"esp_wifi_connect失败: %s",esp_err_to_name(err));
+        set_conn_state(NET_CONN_FAILED);
+        return err;
+    }
 
     return ESP_OK;
 }

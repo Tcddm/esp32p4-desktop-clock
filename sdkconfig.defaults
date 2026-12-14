@@ -42,3 +42,6 @@ CONFIG_ESP_HOSTED_HOST_SPI_CLK_MHZ=10
 
 # WiFi feature auto-init registers RPC/event handlers; radio start still deferred to app
 CONFIG_ESP_HOSTED_HOST_FEAT_WIFI_AUTO_INIT=y
+
+# SNTP: domestic server first, public pool as fallback
+CONFIG_LWIP_SNTP_MAX_SERVERS=2

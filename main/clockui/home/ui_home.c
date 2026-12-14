@@ -8,6 +8,7 @@
 #include "clockui/music/music_app.h"
 #include "clockui/music/music_page.h"
 #include "clockui/notify_bar/ui_notify_bar.h"
+#include "net/net_time.h"
 
 #define UI_CLOCK_UPDATE_MS 1000
 
@@ -82,6 +83,20 @@ static void ui_home_apply_fonts(void){
 }
 
 static void ui_home_clock_update(void){
+    static int last_year=9999;
+    static int last_mon=-1;
+    static int last_day=-1;
+
+    if(!net_time_synced()){
+        lv_label_set_text(g_time_label,"--:--:--");
+        lv_label_set_text(g_date_label,"----/--/--");
+        lv_label_set_text(g_week_label,"--");
+        last_year=9999;
+        last_mon=-1;
+        last_day=-1;
+        return;
+    }
+
     time_t now=time(NULL);
     struct tm tm_now;
     localtime_r(&now,&tm_now);
@@ -90,10 +105,6 @@ static void ui_home_clock_update(void){
     snprintf(buf,sizeof(buf),"%02d:%02d:%02d",
              tm_now.tm_hour,tm_now.tm_min,tm_now.tm_sec);
     lv_label_set_text(g_time_label,buf);
-
-    static int last_year=9999;
-    static int last_mon=-1;
-    static int last_day=-1;
 
     if(tm_now.tm_year!=last_year ||
        tm_now.tm_mon!=last_mon ||

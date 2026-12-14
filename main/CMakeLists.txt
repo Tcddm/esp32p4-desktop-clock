@@ -34,6 +34,7 @@ idf_component_register(SRCS "main.c"
                     "clockui/music/music_page.c"
                     "clockui/music/theme/music_theme.c"
                     "net/net_wifi.c"
+                    "net/net_time.c"
                     INCLUDE_DIRS "."
                     REQUIRES dht30
                     esp_hosted

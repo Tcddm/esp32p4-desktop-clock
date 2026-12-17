@@ -14,6 +14,7 @@
 #include "lwip/ip4_addr.h"
 #include "nvs_flash.h"
 #include "nvs.h"
+#include "notify/notify.h"
 
 static const char *TAG="NET_WIFI";
 
@@ -146,6 +147,49 @@ static inline void wifi_event_handle_scan_done(void){
     scan_finish(NET_SCAN_DONE,aps,n);
 }
 
+static const char *wifi_reason_text(int reason){
+    if(reason==WIFI_REASON_NO_AP_FOUND){
+        return "找不到AP";
+    }
+    if(reason==WIFI_REASON_AUTH_FAIL){
+        return "认证失败";
+    }
+    if(reason==WIFI_REASON_ASSOC_FAIL){
+        return "关联失败";
+    }
+    if(reason==WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT){
+        return "密码错误/握手超时";
+    }
+    if(reason==WIFI_REASON_HANDSHAKE_TIMEOUT){
+        return "握手超时";
+    }
+    if(reason==WIFI_REASON_BEACON_TIMEOUT){
+        return "连接超时";
+    }
+    if(reason==WIFI_REASON_CONNECTION_FAIL){
+        return "连接失败";
+    }
+    if(reason==WIFI_REASON_AUTH_EXPIRE){
+        return "认证超时";
+    }
+    if(reason==WIFI_REASON_ASSOC_LEAVE){
+        return "已断开";
+    }
+    return NULL;
+}
+
+static void wifi_notify_fail(int reason){
+    char body[96];
+    const char *r=wifi_reason_text(reason);
+    const char *ssid=(g_cur_ssid[0]!='\0') ? g_cur_ssid : "WiFi";
+    if(r!=NULL){
+        snprintf(body,sizeof(body),"%s: %s",ssid,r);
+    }else{
+        snprintf(body,sizeof(body),"%s: reason=%d",ssid,reason);
+    }
+    notify_post(NOTIFY_SRC_WIFI,NOTIFY_PRIO_HIGH,0,"wifi","WiFi连接失败",body);
+}
+
 static void wifi_event_cb(void *arg,esp_event_base_t base,
                           int32_t id,void *data){
     if(base==WIFI_EVENT){
@@ -172,6 +216,7 @@ static void wifi_event_cb(void *arg,esp_event_base_t base,
             set_conn_state(NET_CONN_FAILED);
             esp_timer_stop(g_dhcp_timer);
             if(!g_user_disconnect && g_have_target){
+                bool final_fail=false;
                 if(dis->reason==WIFI_REASON_AUTH_FAIL ||
                     dis->reason==WIFI_REASON_ASSOC_FAIL){
                     if(g_retry<NET_CONN_AUTH_RETRY){
@@ -181,12 +226,19 @@ static void wifi_event_cb(void *arg,esp_event_base_t base,
                     }else{
                         ESP_LOGW(TAG,"认证失败，停止重试");
                         g_retry=NET_CONN_MAX_RETRY;
+                        final_fail=true;
                     }
                 }else if(dis->reason==WIFI_REASON_NO_AP_FOUND){
                     g_retry=NET_CONN_MAX_RETRY;
+                    final_fail=true;
                 }else if(g_retry<NET_CONN_MAX_RETRY){
                     g_retry++;
                     esp_timer_start_once(g_retry_timer,(uint64_t)NET_CONN_TIMEOUT*1000);
+                }else{
+                    final_fail=true;
+                }
+                if(final_fail){
+                    wifi_notify_fail(dis->reason);
                 }
             }
         }
@@ -199,6 +251,14 @@ static void wifi_event_cb(void *arg,esp_event_base_t base,
         esp_timer_stop(g_dhcp_timer);
         set_conn_state(NET_CONN_CONNECTED);
         g_retry=0;
+
+        char notify_body[96];
+        if(g_cur_ssid[0]!='\0'){
+            snprintf(notify_body,sizeof(notify_body),"%s %s",g_cur_ssid,g_ip);
+        }else{
+            snprintf(notify_body,sizeof(notify_body),"%s",g_ip);
+        }
+        notify_post(NOTIFY_SRC_WIFI,NOTIFY_PRIO_NORMAL,0,"wifi","WiFi已连接",notify_body);
 
         char ssid_copy[NET_SSID_MAX+1];
         char pwd_copy[NET_PASS_MAX+1];

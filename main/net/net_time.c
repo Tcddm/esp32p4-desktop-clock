@@ -7,6 +7,7 @@
 
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
+#include "notify/notify.h"
 
 static const char *TAG="NET_TIME";
 
@@ -22,6 +23,7 @@ static void net_time_sync_cb(struct timeval *tv){
     strftime(buf,sizeof(buf),"%Y-%m-%d %H:%M:%S",&tm_now);
     s_synced=true;
     ESP_LOGI(TAG,"NTP同步: %s",buf);
+    notify_post(NOTIFY_SRC_TIME,NOTIFY_PRIO_LOW,15,"ntp","时间已同步",buf);
 }
 
 esp_err_t net_time_init(void){

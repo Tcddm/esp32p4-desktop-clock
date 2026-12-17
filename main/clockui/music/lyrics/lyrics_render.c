@@ -6,6 +6,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "clockui/theme/ui_theme.h"
 #include "misc/lv_txt.h"
 
 #include "freertos/FreeRTOS.h"
@@ -81,9 +82,9 @@ void lyrics_style_init(lyrics_style_t *style){
     style->line_space=8;
     style->translation_gap=4;
     style->glyph_cache_size=96*1024;
-    style->color_dim=lv_color_hex(0x4a5568);
-    style->color_normal=lv_color_hex(0xd8e2ea);
-    style->color_highlight=lv_color_hex(0xffd166);
+    style->color_dim=ui_theme_color(UI_COLOR_TEXT_MUTED);
+    style->color_normal=ui_theme_color(UI_COLOR_TEXT_DIM);
+    style->color_highlight=ui_theme_color(UI_COLOR_ACCENT);
 }
 
 static esp_err_t measure_text(const lv_font_t *font,const char *text,

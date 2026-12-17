@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "clockui/font/ui_fonts.h"
+#include "clockui/theme/ui_theme.h"
 #include "clockui/music/music_app.h"
 #include "clockui/music/music_page.h"
 #include "clockui/notify_bar/ui_notify_bar.h"
@@ -26,29 +27,49 @@ static size_t g_ttf_size;
 static bool g_shown;
 static int g_theme_index;
 
-static const uint32_t g_bg_colors[]={
-    0x0b1020,
-    0x1d2b3a,
-};
-
-static const uint32_t g_text_colors[]={
-    0xffffff,
-    0xf0e6d2,
-};
-
 static void ui_home_apply_theme(void){
+    ui_color_t bg_color=(g_theme_index==0) ? UI_COLOR_BG : UI_COLOR_SURFACE_ALT;
+    ui_color_t fg_color=(g_theme_index==0) ? UI_COLOR_TEXT : UI_COLOR_TEXT_DIM;
+
     if(g_screen){
-        lv_obj_set_style_bg_color(g_screen,lv_color_hex(g_bg_colors[g_theme_index]),0);
+        lv_obj_set_style_bg_color(g_screen,ui_theme_color(bg_color),0);
     }
     if(g_time_label){
-        lv_obj_set_style_text_color(g_time_label,lv_color_hex(g_text_colors[g_theme_index]),0);
+        lv_obj_set_style_text_color(g_time_label,ui_theme_color(fg_color),0);
     }
     if(g_date_label){
-        lv_obj_set_style_text_color(g_date_label,lv_color_hex(g_text_colors[g_theme_index]),0);
+        lv_obj_set_style_text_color(g_date_label,ui_theme_color(fg_color),0);
     }
     if(g_week_label){
-        lv_obj_set_style_text_color(g_week_label,lv_color_hex(g_text_colors[g_theme_index]),0);
+        lv_obj_set_style_text_color(g_week_label,ui_theme_color(fg_color),0);
     }
+    if(g_status_label){
+        lv_obj_set_style_text_color(g_status_label,
+                                    ui_theme_color(UI_COLOR_TEXT_MUTED),0);
+    }
+    if(g_theme_btn){
+        lv_obj_set_style_bg_color(g_theme_btn,
+                                  ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
+        lv_obj_t *label=lv_obj_get_child(g_theme_btn,0);
+        if(label){
+            lv_obj_set_style_text_color(label,
+                                        ui_theme_color(UI_COLOR_TEXT_DIM),0);
+        }
+    }
+    if(g_lyrics_btn){
+        lv_obj_set_style_bg_color(g_lyrics_btn,
+                                  ui_theme_color(UI_COLOR_ACCENT),0);
+        lv_obj_t *label=lv_obj_get_child(g_lyrics_btn,0);
+        if(label){
+            lv_obj_set_style_text_color(label,
+                                        ui_theme_color(UI_COLOR_ACCENT_TEXT),0);
+        }
+    }
+}
+
+static void ui_home_theme_change_cb(void *user_data){
+    (void)user_data;
+    ui_home_apply_theme();
 }
 
 static void ui_home_apply_fonts(void){
@@ -161,23 +182,27 @@ void ui_home_show(void){
 
     g_time_label=lv_label_create(g_screen);
     lv_label_set_text(g_time_label,"00:00:00");
-    lv_obj_set_style_text_color(g_time_label,lv_color_white(),0);
+    lv_obj_set_style_text_color(g_time_label,
+                                ui_theme_color(UI_COLOR_TEXT),0);
     lv_obj_align(g_time_label,LV_ALIGN_CENTER,0,-30);
 
     g_date_label=lv_label_create(g_screen);
     lv_label_set_text(g_date_label,"0000-00-00");
-    lv_obj_set_style_text_color(g_date_label,lv_color_hex(0xb0bec5),0);
+    lv_obj_set_style_text_color(g_date_label,
+                                ui_theme_color(UI_COLOR_TEXT_DIM),0);
     lv_obj_align(g_date_label,LV_ALIGN_CENTER,0,30);
 
     g_week_label=lv_label_create(g_screen);
     lv_label_set_text(g_week_label,"周一");
-    lv_obj_set_style_text_color(g_week_label,lv_color_hex(0xb0bec5),0);
+    lv_obj_set_style_text_color(g_week_label,
+                                ui_theme_color(UI_COLOR_TEXT_DIM),0);
     lv_obj_align(g_week_label,LV_ALIGN_CENTER,0,60);
 
     g_status_label=lv_label_create(g_screen);
     lv_label_set_text(g_status_label,
                       ui_fonts_lv_font(UI_FONT_TIME)?"TinyTTF ready":"Fallback font");
-    lv_obj_set_style_text_color(g_status_label,lv_color_hex(0x90a4ae),0);
+    lv_obj_set_style_text_color(g_status_label,
+                                ui_theme_color(UI_COLOR_TEXT_MUTED),0);
     lv_obj_align(g_status_label,LV_ALIGN_BOTTOM_LEFT,10,-10);
 
     g_theme_btn=lv_btn_create(g_screen);
@@ -200,6 +225,7 @@ void ui_home_show(void){
     ui_home_apply_theme();
     ui_home_clock_update();
     lv_timer_create(ui_home_clock_timer_cb,UI_CLOCK_UPDATE_MS,NULL);
+    ui_theme_add_listener(ui_home_theme_change_cb,NULL);
 
     lv_scr_load(g_screen);
     ui_notify_bar_init();

@@ -6,6 +6,8 @@
 
 static const char *TAG="MUSIC_THEME";
 
+#define MUSIC_THEME_DEFAULT_ACCENT 0xD82868u
+
 #define BIN_SHIFT 4 //颜色分桶粒度，每16一档，越小越精细
 #define BIN_COUNT (256 >> BIN_SHIFT)
 #define BIN_IDX(r,g,b)  (((size_t)(r)*BIN_COUNT+(size_t)(g))*BIN_COUNT+(size_t)(b))
@@ -58,7 +60,7 @@ static void theme_generate_from_accent(uint32_t accent_rgb,music_theme_t *out){
 
 static uint32_t cover_calc_most_freq_rgb565(const cover_image_t *cover){
     if(!cover || !cover->img.data || cover->width==0 || cover->height==0){
-        return 0xffd166;
+        return MUSIC_THEME_DEFAULT_ACCENT;
     }
         
     size_t bytes=(size_t)BIN_COUNT*BIN_COUNT*BIN_COUNT*sizeof(color_bin_t);
@@ -68,7 +70,7 @@ static uint32_t cover_calc_most_freq_rgb565(const cover_image_t *cover){
         bins=(color_bin_t *)heap_caps_malloc(bytes,MALLOC_CAP_8BIT);
     }
     if(bins==NULL){
-        return 0xffd166;
+        return MUSIC_THEME_DEFAULT_ACCENT;
     }
     memset(bins,0,bytes);
 
@@ -162,7 +164,7 @@ static uint32_t cover_calc_most_freq_rgb565(const cover_image_t *cover){
     //没找到彩色，回退到最高频中亮度颜色
     if(best_score==0){
         if(fb_cnt==0){
-            return 0xffd166;
+            return MUSIC_THEME_DEFAULT_ACCENT;
         }
         return ((uint32_t)fb_r << 16) | ((uint32_t)fb_g << 8) | fb_b;
     }
@@ -173,11 +175,7 @@ void music_theme_default(music_theme_t *out){
     if(out==NULL){
         return;
     }
-    out->accent=0xffd166;
-    out->highlight=0xffdd88;
-    out->dim=0x90a4ae;
-    out->normal=0xffffff;
-    out->bg=0x0b1020;
+    theme_generate_from_accent(MUSIC_THEME_DEFAULT_ACCENT,out);
 }
 
 esp_err_t music_theme_from_cover(const uint8_t *data,size_t size,music_theme_t *out){

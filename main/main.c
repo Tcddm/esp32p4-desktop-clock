@@ -18,6 +18,7 @@
 #include "esp_event.h"
 #include "net/net_wifi.h"
 #include "net/net_time.h"
+#include "notify/notify.h"
 
 static const char *TAG="MAIN";
 
@@ -45,6 +46,8 @@ void app_main(void){
 
     setenv("TZ","CST-8",1);
     tzset();
+
+    notify_init();
 
     bsp_audio_ldo_init();
     ESP_ERROR_CHECK(bsp_audio_init());

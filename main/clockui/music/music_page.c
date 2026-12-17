@@ -13,6 +13,7 @@
 #include "cover/cover_decode.h"
 #include "widgets/music_controls_panel.h"
 #include "clockui/font/ui_fonts.h"
+#include "clockui/theme/ui_theme.h"
 
 static const char *TAG="LYRICS_PAGE";
 
@@ -70,7 +71,7 @@ typedef struct{
 
 static lv_obj_t *create_root_screen(void){
     lv_obj_t *scr=lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr,lv_color_hex(0x0b1020),0);
+    lv_obj_set_style_bg_color(scr,ui_theme_color(UI_COLOR_BG),0);
     lv_obj_set_style_bg_opa(scr,LV_OPA_COVER,0);
     lv_obj_clear_flag(scr,LV_OBJ_FLAG_SCROLLABLE);
     return scr;
@@ -92,11 +93,14 @@ static const lv_font_t *music_page_font(void){
 static lv_obj_t *create_button(lv_obj_t *parent,lv_coord_t w,lv_coord_t h,const char *text){
     lv_obj_t *btn=lv_btn_create(parent);
     lv_obj_set_size(btn,w,h);
-    lv_obj_set_style_bg_color(btn,lv_color_hex(0x22314a),0);
+    lv_obj_set_style_bg_color(btn,
+                              ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
     lv_obj_set_style_radius(btn,8,0);
 
     lv_obj_t *label=lv_label_create(btn);
     lv_label_set_text(label,text);
+    lv_obj_set_style_text_color(label,
+                                ui_theme_color(UI_COLOR_TEXT_DIM),0);
     lv_obj_set_style_text_font(label,music_page_font(),0);
     lv_obj_center(label);
     return btn;
@@ -105,7 +109,8 @@ static lv_obj_t *create_button(lv_obj_t *parent,lv_coord_t w,lv_coord_t h,const 
 static void content_label(page_ctx_t *ctx,const char *text){
     lv_obj_t *label=lv_label_create(ctx->content);
     lv_label_set_text(label,text);
-    lv_obj_set_style_text_color(label,lv_color_hex(0x90a4ae),0);
+    lv_obj_set_style_text_color(label,
+                                ui_theme_color(UI_COLOR_TEXT_MUTED),0);
     lv_obj_set_style_text_font(label,music_page_font(),0);
     lv_obj_center(label);
 }
@@ -113,7 +118,8 @@ static void content_label(page_ctx_t *ctx,const char *text){
 static void build_loading(page_ctx_t *ctx,const char *text){
     lv_obj_t *label=lv_label_create(ctx->content);
     lv_label_set_text(label,text);
-    lv_obj_set_style_text_color(label,lv_color_hex(0x90a4ae),0);
+    lv_obj_set_style_text_color(label,
+                                ui_theme_color(UI_COLOR_TEXT_MUTED),0);
     lv_obj_set_style_text_font(label,music_page_font(),0);
     lv_obj_align(label,LV_ALIGN_CENTER,0,-16);
 
@@ -122,7 +128,7 @@ static void build_loading(page_ctx_t *ctx,const char *text){
     lv_bar_set_range(bar,0,100);
     lv_bar_set_value(bar,0,LV_ANIM_OFF);
     lv_obj_align(bar,LV_ALIGN_CENTER,0,24);
-    lv_obj_set_style_bg_color(bar,lv_color_hex(0x1d2b3a),LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar,ui_theme_color(UI_COLOR_TRACK),LV_PART_MAIN);
     lv_obj_set_style_bg_color(bar,ctx->style.color_highlight,LV_PART_INDICATOR);
 
     ctx->load_label=label;
@@ -243,7 +249,7 @@ static void build_info(page_ctx_t *ctx,const music_info_t *info){
         lv_obj_set_size(ph,150,150);
         lv_obj_set_pos(ph,8,20);
         lv_obj_set_style_radius(ph,12,0);
-        lv_obj_set_style_bg_color(ph,lv_color_hex(0x1d2b3a),0);
+        lv_obj_set_style_bg_color(ph,ui_theme_color(UI_COLOR_SURFACE),0);
         lv_obj_set_style_bg_opa(ph,LV_OPA_COVER,0);
     }
 
@@ -252,7 +258,7 @@ static void build_info(page_ctx_t *ctx,const music_info_t *info){
     lv_label_set_long_mode(title,LV_LABEL_LONG_DOT);
     lv_obj_set_width(title,290);
     lv_obj_set_pos(title,176,20);
-    lv_obj_set_style_text_color(title,lv_color_hex(0xf0e6d2),0);
+    lv_obj_set_style_text_color(title,ui_theme_color(UI_COLOR_TEXT),0);
     lv_obj_set_style_text_font(title,ctx->ui_font,0);
 
     lv_obj_t *artist=lv_label_create(ctx->content);
@@ -260,7 +266,7 @@ static void build_info(page_ctx_t *ctx,const music_info_t *info){
     lv_label_set_long_mode(artist,LV_LABEL_LONG_DOT);
     lv_obj_set_width(artist,290);
     lv_obj_set_pos(artist,176,52);
-    lv_obj_set_style_text_color(artist,lv_color_hex(0xb0bec5),0);
+    lv_obj_set_style_text_color(artist,ui_theme_color(UI_COLOR_TEXT_DIM),0);
     lv_obj_set_style_text_font(artist,ctx->ui_font,0);
 
     lv_obj_t *album=lv_label_create(ctx->content);
@@ -268,7 +274,7 @@ static void build_info(page_ctx_t *ctx,const music_info_t *info){
     lv_label_set_long_mode(album,LV_LABEL_LONG_DOT);
     lv_obj_set_width(album,290);
     lv_obj_set_pos(album,176,84);
-    lv_obj_set_style_text_color(album,lv_color_hex(0x90a4ae),0);
+    lv_obj_set_style_text_color(album,ui_theme_color(UI_COLOR_TEXT_MUTED),0);
     lv_obj_set_style_text_font(album,ctx->ui_font,0);
 
     uint32_t duration_s=info->duration_ms / 1000u;
@@ -276,7 +282,7 @@ static void build_info(page_ctx_t *ctx,const music_info_t *info){
     lv_label_set_text_fmt(duration,"%u:%02u",(unsigned)(duration_s / 60u),
                           (unsigned)(duration_s % 60u));
     lv_obj_set_pos(duration,176,112);
-    lv_obj_set_style_text_color(duration,lv_color_hex(0x90a4ae),0);
+    lv_obj_set_style_text_color(duration,ui_theme_color(UI_COLOR_TEXT_MUTED),0);
     lv_obj_set_style_text_font(duration,ctx->ui_font,0);
 }
 
@@ -506,14 +512,14 @@ static void group_clicked_cb(lv_event_t *event){
     lv_obj_clear_flag(overlay,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(overlay,PAGE_W,PAGE_H);
     lv_obj_set_pos(overlay,0,0);
-    lv_obj_set_style_bg_color(overlay,lv_color_hex(0x000000),0);
+    lv_obj_set_style_bg_color(overlay,ui_theme_color(UI_COLOR_SCRIM),0);
     lv_obj_set_style_bg_opa(overlay,LV_OPA_60,0);
     ctx->popup=overlay;
 
     lv_obj_t *panel=lv_obj_create(overlay);
     lv_obj_set_size(panel,300,260);
     lv_obj_center(panel);
-    lv_obj_set_style_bg_color(panel,lv_color_hex(0x17263f),0);
+    lv_obj_set_style_bg_color(panel,ui_theme_color(UI_COLOR_SURFACE_ALT),0);
     lv_obj_set_style_radius(panel,12,0);
 
     size_t count=music_library_group_count();
@@ -611,7 +617,8 @@ void music_page_show(music_ctrl_t *ctrl,const void *ttf_data,size_t ttf_size,
     lv_label_set_long_mode(ctx->title,LV_LABEL_LONG_DOT);
     lv_obj_set_width(ctx->title,280);
     lv_obj_set_style_text_align(ctx->title,LV_TEXT_ALIGN_CENTER,0);
-    lv_obj_set_style_text_color(ctx->title,lv_color_hex(0x90a4ae),0);
+    lv_obj_set_style_text_color(ctx->title,
+                                ui_theme_color(UI_COLOR_TEXT_MUTED),0);
     lv_obj_set_style_text_font(ctx->title,ctx->ui_font,0);
     lv_obj_align(ctx->title,LV_ALIGN_TOP_MID,0,8);
 

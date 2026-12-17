@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "music_icons.h"
+#include "clockui/theme/ui_theme.h"
 
 #define PANEL_H 112
 #define PANEL_ANIM_MS 200
@@ -34,14 +35,16 @@ static lv_obj_t *create_icon_button(lv_obj_t *parent,lv_coord_t w,lv_coord_t h,
                                     lv_obj_t **out_img){
     lv_obj_t *btn=lv_btn_create(parent);
     lv_obj_set_size(btn,w,h);
-    lv_obj_set_style_bg_color(btn,lv_color_hex(0x22314a),0);
+    lv_obj_set_style_bg_color(btn,
+                              ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
     lv_obj_set_style_radius(btn,radius,0);
     lv_obj_set_style_shadow_width(btn,0,0);
 
     lv_obj_t *img=lv_img_create(btn);
     lv_img_set_src(img,icon);
     lv_obj_center(img);
-    lv_obj_set_style_img_recolor(img,lv_color_hex(0xd8e2ea),0);
+    lv_obj_set_style_img_recolor(img,
+                                 ui_theme_color(UI_COLOR_TEXT_DIM),0);
     lv_obj_set_style_img_recolor_opa(img,LV_OPA_COVER,0);
 
     if(out_img!=NULL){
@@ -130,7 +133,7 @@ music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_
     lv_obj_clear_flag(panel->panel,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(panel->panel,panel->scr_w,PANEL_H);
     lv_obj_set_pos(panel->panel,0,panel->scr_h);
-    lv_obj_set_style_bg_color(panel->panel,lv_color_hex(0x0b1020),0);
+    lv_obj_set_style_bg_color(panel->panel,ui_theme_color(UI_COLOR_BG),0);
     lv_obj_set_style_bg_opa(panel->panel,LV_OPA_90,0);
     lv_obj_set_flex_flow(panel->panel,LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(panel->panel,LV_FLEX_ALIGN_CENTER,
@@ -174,9 +177,12 @@ music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_
     lv_obj_set_height(panel->seek,8);
     lv_slider_set_range(panel->seek,0,1000);
     lv_slider_set_value(panel->seek,0,LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(panel->seek,lv_color_hex(0x1d2b3a),LV_PART_MAIN);
-    lv_obj_set_style_bg_color(panel->seek,lv_color_hex(0xffd166),LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(panel->seek,lv_color_hex(0xffd166),LV_PART_KNOB);
+    lv_obj_set_style_bg_color(panel->seek,ui_theme_color(UI_COLOR_TRACK),
+                              LV_PART_MAIN);
+    lv_obj_set_style_bg_color(panel->seek,ui_theme_color(UI_COLOR_ACCENT),
+                              LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(panel->seek,ui_theme_color(UI_COLOR_ACCENT),
+                              LV_PART_KNOB);
     lv_obj_set_style_pad_left(panel->seek,10,LV_PART_MAIN);
     lv_obj_set_style_pad_right(panel->seek,10,LV_PART_MAIN);
     lv_obj_add_event_cb(panel->seek,seek_pressed_cb,LV_EVENT_PRESSED,panel);
@@ -186,7 +192,8 @@ music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_
     panel->time_label=lv_label_create(seek_row);
     lv_label_set_text(panel->time_label,"0:00 / 0:00");
     lv_obj_set_style_text_font(panel->time_label,font,0);
-    lv_obj_set_style_text_color(panel->time_label,lv_color_hex(0x90a4ae),0);
+    lv_obj_set_style_text_color(panel->time_label,
+                                ui_theme_color(UI_COLOR_TEXT_MUTED),0);
     lv_obj_set_style_text_align(panel->time_label,LV_TEXT_ALIGN_RIGHT,0);
     lv_obj_set_width(panel->time_label,LV_SIZE_CONTENT);
 

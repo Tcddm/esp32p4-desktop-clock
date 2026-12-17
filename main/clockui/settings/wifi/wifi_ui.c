@@ -6,6 +6,7 @@
 
 #include "clockui/font/ui_fonts.h"
 #include "clockui/settings/settings.h"
+#include "clockui/theme/ui_theme.h"
 #include "settings_wifi.h"
 
 #define WIFI_UI_AP_MAX 15
@@ -44,6 +45,7 @@ static void wifi_ui_open_password(wifi_ui_ctx_t *ctx,const char *ssid);
 static void wifi_ui_open_forget(wifi_ui_ctx_t *ctx);
 static void wifi_ui_modal_close(wifi_ui_ctx_t *ctx);
 static void wifi_ui_settings_cb(settings_key_t key,uint16_t value,void *user_data);
+static void wifi_ui_theme_cb(void *user_data);
 
 static lv_obj_t *wifi_label_create(lv_obj_t *parent,const char *text,
                                    ui_font_id_t font_id,lv_color_t color){
@@ -62,11 +64,13 @@ static lv_obj_t *wifi_button_create(lv_obj_t *parent,const char *text,
                                     lv_event_cb_t cb,void *user){
     lv_obj_t *btn=lv_btn_create(parent);
     lv_obj_set_size(btn,72,32);
-    lv_obj_set_style_bg_color(btn,lv_color_hex(0x22314a),0);
+    lv_obj_set_style_bg_color(btn,
+                              ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
     lv_obj_set_style_radius(btn,8,0);
     lv_obj_set_style_shadow_width(btn,0,0);
 
-    lv_obj_t *label=wifi_label_create(btn,text,UI_FONT_SMALL,lv_color_hex(0xd8e2ea));
+    lv_obj_t *label=wifi_label_create(btn,text,UI_FONT_SMALL,
+                                      ui_theme_color(UI_COLOR_TEXT_DIM));
     lv_obj_center(label);
 
     if(cb!=NULL){
@@ -205,17 +209,20 @@ static void wifi_ui_add_row(wifi_ui_ctx_t *ctx,size_t idx,const char *cur){
     lv_obj_set_style_pad_column(row,8,0);
     lv_obj_set_style_bg_opa(row,LV_OPA_TRANSP,0);
 
-    lv_obj_t *ssid=wifi_label_create(row,ap->ssid,UI_FONT_SMALL,lv_color_hex(0xd8e2ea));
+    lv_obj_t *ssid=wifi_label_create(row,ap->ssid,UI_FONT_SMALL,
+                                     ui_theme_color(UI_COLOR_TEXT_DIM));
     lv_label_set_long_mode(ssid,LV_LABEL_LONG_DOT);
     lv_obj_set_flex_grow(ssid,1);
 
     if(cur[0]!='\0' && strcmp(cur,ap->ssid)==0){
-        wifi_label_create(row,"已连接",UI_FONT_SMALL,lv_color_hex(0xffd166));
+        wifi_label_create(row,"已连接",UI_FONT_SMALL,
+                          ui_theme_color(UI_COLOR_ACCENT));
     }
 
     char info[32];
     snprintf(info,sizeof(info),"%s %ddBm",ap->secure ? "加密" : "开放",(int)ap->rssi);
-    wifi_label_create(row,info,UI_FONT_SMALL,lv_color_hex(0x90a4ae));
+    wifi_label_create(row,info,UI_FONT_SMALL,
+                      ui_theme_color(UI_COLOR_TEXT_MUTED));
 
     wifi_ui_row_t *rc=(wifi_ui_row_t *)malloc(sizeof(*rc));
     if(rc!=NULL){
@@ -256,7 +263,8 @@ static void wifi_ui_build_list(wifi_ui_ctx_t *ctx){
     }
 
     if(shown==0){
-        wifi_label_create(ctx->list,"未发现网络",UI_FONT_SMALL,lv_color_hex(0x90a4ae));
+        wifi_label_create(ctx->list,"未发现网络",UI_FONT_SMALL,
+                          ui_theme_color(UI_COLOR_TEXT_MUTED));
     }
 }
 
@@ -276,7 +284,7 @@ static lv_obj_t *wifi_ui_modal_create(wifi_ui_ctx_t *ctx){
     lv_obj_add_flag(m,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_clear_flag(m,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(m,LV_PCT(100),LV_PCT(100));
-    lv_obj_set_style_bg_color(m,lv_color_hex(0x000000),0);
+    lv_obj_set_style_bg_color(m,ui_theme_color(UI_COLOR_SCRIM),0);
     lv_obj_set_style_bg_opa(m,LV_OPA_60,0);
 
     ctx->modal=m;
@@ -317,7 +325,8 @@ static void wifi_ui_open_password(wifi_ui_ctx_t *ctx,const char *ssid){
 
     lv_obj_t *m=wifi_ui_modal_create(ctx);
 
-    lv_obj_t *title=wifi_label_create(m,"输入WiFi密码",UI_FONT_SMALL,lv_color_hex(0xffffff));
+    lv_obj_t *title=wifi_label_create(m,"输入WiFi密码",UI_FONT_SMALL,
+                                      ui_theme_color(UI_COLOR_TEXT));
     lv_obj_align(title,LV_ALIGN_TOP_MID,0,10);
 
     lv_obj_t *ta=lv_textarea_create(m);
@@ -355,7 +364,8 @@ static void wifi_ui_forget_cancel_cb(lv_event_t *e){
 static void wifi_ui_open_forget(wifi_ui_ctx_t *ctx){
     lv_obj_t *m=wifi_ui_modal_create(ctx);
 
-    lv_obj_t *title=wifi_label_create(m,"忘记该网络？",UI_FONT_SMALL,lv_color_hex(0xffffff));
+    lv_obj_t *title=wifi_label_create(m,"忘记该网络？",UI_FONT_SMALL,
+                                      ui_theme_color(UI_COLOR_TEXT));
     lv_obj_align(title,LV_ALIGN_CENTER,0,-24);
 
     lv_obj_t *ok=wifi_button_create(m,"忘记",wifi_ui_forget_ok_cb,ctx);
@@ -460,12 +470,32 @@ static void wifi_ui_settings_cb(settings_key_t key,uint16_t value,void *user_dat
     settings_wifi_boot();
 }
 
+static void wifi_ui_theme_cb(void *user_data){
+    wifi_ui_ctx_t *ctx=(wifi_ui_ctx_t *)user_data;
+    if(ctx==NULL){
+        return;
+    }
+
+    if(ctx->bar_seg1!=NULL){
+        lv_obj_set_style_bg_color(ctx->bar_seg1,
+                                  ui_theme_color(UI_COLOR_ACCENT),0);
+    }
+    if(ctx->bar_seg2!=NULL){
+        lv_obj_set_style_bg_color(ctx->bar_seg2,
+                                  ui_theme_color(UI_COLOR_ACCENT),0);
+    }
+    if(ctx->list!=NULL && ctx->ap_n>0){
+        wifi_ui_build_list(ctx);
+    }
+}
+
 static void wifi_ui_delete_cb(lv_event_t *e){
     wifi_ui_ctx_t *ctx=(wifi_ui_ctx_t *)lv_event_get_user_data(e);
     if(ctx==NULL){
         return;
     }
 
+    ui_theme_remove_listener(wifi_ui_theme_cb,ctx);
     settings_remove_listener(wifi_ui_settings_cb,ctx);
 
     if(ctx->timer!=NULL){
@@ -507,28 +537,32 @@ void wifi_ui_build(lv_obj_t *parent){
     lv_obj_clear_flag(ctx->bar,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_width(ctx->bar,LV_PCT(100));
     lv_obj_set_height(ctx->bar,3);
-    lv_obj_set_style_bg_color(ctx->bar,lv_color_hex(0x1d2b3a),0);
+    lv_obj_set_style_bg_color(ctx->bar,ui_theme_color(UI_COLOR_TRACK),0);
     lv_obj_set_style_bg_opa(ctx->bar,LV_OPA_COVER,0);
     lv_obj_set_style_radius(ctx->bar,2,0);
 
     ctx->bar_seg1=lv_obj_create(ctx->bar);
     lv_obj_remove_style_all(ctx->bar_seg1);
     lv_obj_set_height(ctx->bar_seg1,3);
-    lv_obj_set_style_bg_color(ctx->bar_seg1,lv_color_hex(0xffd166),0);
+    lv_obj_set_style_bg_color(ctx->bar_seg1,
+                              ui_theme_color(UI_COLOR_ACCENT),0);
     lv_obj_set_style_bg_opa(ctx->bar_seg1,LV_OPA_COVER,0);
     lv_obj_set_style_radius(ctx->bar_seg1,2,0);
 
     ctx->bar_seg2=lv_obj_create(ctx->bar);
     lv_obj_remove_style_all(ctx->bar_seg2);
     lv_obj_set_height(ctx->bar_seg2,3);
-    lv_obj_set_style_bg_color(ctx->bar_seg2,lv_color_hex(0xffd166),0);
+    lv_obj_set_style_bg_color(ctx->bar_seg2,
+                              ui_theme_color(UI_COLOR_ACCENT),0);
     lv_obj_set_style_bg_opa(ctx->bar_seg2,LV_OPA_COVER,0);
     lv_obj_set_style_radius(ctx->bar_seg2,2,0);
 
     lv_obj_add_flag(ctx->bar,LV_OBJ_FLAG_HIDDEN);
 
-    ctx->status=wifi_label_create(ctx->root,"未连接",UI_FONT_SMALL,lv_color_hex(0xd8e2ea));
-    ctx->sub=wifi_label_create(ctx->root,"",UI_FONT_SMALL,lv_color_hex(0x90a4ae));
+    ctx->status=wifi_label_create(ctx->root,"未连接",UI_FONT_SMALL,
+                                  ui_theme_color(UI_COLOR_TEXT_DIM));
+    ctx->sub=wifi_label_create(ctx->root,"",UI_FONT_SMALL,
+                               ui_theme_color(UI_COLOR_TEXT_MUTED));
 
     lv_obj_t *btns=lv_obj_create(ctx->root);
     lv_obj_remove_style_all(btns);
@@ -555,6 +589,7 @@ void wifi_ui_build(lv_obj_t *parent){
     ui_fonts_prewarm(UI_FONT_SMALL,"连接中获取IP连接失败未连接忘记该网络网络未就绪");
 
     settings_add_listener(wifi_ui_settings_cb,ctx);
+    ui_theme_add_listener(wifi_ui_theme_cb,ctx);
 
     wifi_ui_update_status(ctx);
     ctx->timer=lv_timer_create(wifi_ui_timer_cb,WIFI_UI_TICK_MS,ctx);

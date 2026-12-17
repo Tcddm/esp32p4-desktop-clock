@@ -1,7 +1,7 @@
 #include "music_ctrl.h"
 #include <string.h>
 #include <stdlib.h>
-
+#include "clockui/theme/ui_theme.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 
@@ -64,6 +64,19 @@ static void ctrl_info_free(music_info_t **slot){
     *slot=NULL;
 }
 
+static void ctrl_apply_theme_accent(music_ctrl_t *ctrl){
+    if(ctrl==NULL || ctrl->info==NULL){
+        ui_theme_set_music_accent(false,0);
+        return;
+    }
+
+    if(ctrl->info->cover.data!=NULL && ctrl->info->cover.size>0){
+        ui_theme_set_music_accent(true,ctrl->theme.accent);
+    }else{
+        ui_theme_set_music_accent(false,0);
+    }
+}
+
 void music_ctrl_close(music_ctrl_t *ctrl){
     if(ctrl==NULL || ctrl->mode==MUSIC_CTRL_IDLE){
         return;
@@ -76,6 +89,7 @@ void music_ctrl_close(music_ctrl_t *ctrl){
 
     ctrl_info_free(&ctrl->info);
     ctrl_info_free(&ctrl->retired_info);
+    ui_theme_set_music_accent(false,0);
 
     ctrl->index=0;
     ctrl->pending_index=0;
@@ -151,6 +165,7 @@ static esp_err_t ctrl_load_at(music_ctrl_t *ctrl,size_t index){
         ctrl->index=index;
         ctrl->generation++;
         ctrl->last_error=ESP_FAIL;
+        ui_theme_set_music_accent(false,0);
     }
     ctrl->stopping=false;
 
@@ -270,6 +285,9 @@ void music_ctrl_update(music_ctrl_t *ctrl,uint32_t now_ms){
     if(ctrl==NULL){
         return;
     }
+    if(ctrl->mode!=MUSIC_CTRL_LOADING){
+        ctrl_apply_theme_accent(ctrl);
+    }
 
     //加载中：等待player就绪后接管元数据
     if(ctrl->mode==MUSIC_CTRL_LOADING){
@@ -321,6 +339,7 @@ void music_ctrl_update(music_ctrl_t *ctrl,uint32_t now_ms){
         int64_t t_clone=esp_timer_get_time();
         ctrl->info=info;
         music_theme_from_cover(info->cover.data,info->cover.size,&ctrl->theme);
+        ctrl_apply_theme_accent(ctrl);
         int64_t t_theme=esp_timer_get_time();
 
         ESP_LOGI(TAG,"[性能]克隆歌曲信息=%d ms 解析主题色=%d ms",

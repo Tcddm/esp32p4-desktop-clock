@@ -1,5 +1,6 @@
 #include "lyrics_widget.h"
 #include <stdlib.h>
+#include "clockui/theme/ui_theme.h"
 
 //切行前提前收尾，保证最后一个字完整高亮
 #define LYRICS_FINISH_LEAD_MS 120
@@ -26,9 +27,9 @@ static void lyrics_widget_constructor(const lv_obj_class_t *class_p,lv_obj_t *ob
     w->content_y_target=0;
     w->line_space=0;
     w->translation_gap=0;
-    w->color_dim=lv_color_hex(0x4a5568);
-    w->color_normal=lv_color_hex(0xd8e2ea);
-    w->color_highlight=lv_color_hex(0xffd166);
+    w->color_dim=ui_theme_color(UI_COLOR_TEXT_MUTED);
+    w->color_normal=ui_theme_color(UI_COLOR_TEXT_DIM);
+    w->color_highlight=ui_theme_color(UI_COLOR_ACCENT);
 
     lv_obj_clear_flag(obj,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_opa(obj,LV_OPA_TRANSP,0);
@@ -41,7 +42,8 @@ static void lyrics_widget_constructor(const lv_obj_class_t *class_p,lv_obj_t *ob
     lv_obj_set_size(w->focus,lv_pct(100),0);
     lv_obj_align(w->focus,LV_ALIGN_CENTER,0,0);
     lv_obj_set_style_radius(w->focus,16,0);
-    lv_obj_set_style_bg_color(w->focus,lv_color_hex(0x17263f),0);
+    lv_obj_set_style_bg_color(w->focus,
+                              ui_theme_color(UI_COLOR_SURFACE_ALT),0);
     lv_obj_set_style_bg_opa(w->focus,90,0);
 
     w->content=lv_obj_create(obj);

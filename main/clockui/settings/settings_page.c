@@ -7,6 +7,7 @@
 #include "clockui/font/ui_fonts.h"
 #include "clockui/settings/settings.h"
 #include "clockui/settings/wifi/wifi_ui.h"
+#include "clockui/theme/ui_theme.h"
 #include "esp_log.h"
 
 #include "freertos/FreeRTOS.h"
@@ -86,6 +87,8 @@ static void settings_page_delete_cb(lv_event_t *e);
 static void settings_page_listener(settings_key_t key,uint16_t value,
                                    void *user_data);
 static void settings_page_sync_cb(lv_timer_t *timer);
+static void settings_page_theme_cb(void *user_data);
+static void settings_page_apply_accent(void);
 
 static lv_obj_t *settings_label_create(lv_obj_t *parent,const char *text,
                                        ui_font_id_t font_id,lv_color_t color){
@@ -184,10 +187,14 @@ static void settings_page_apply_category_style(int selected){
             continue;
         }
         bool on=((int)i==selected);
-        lv_obj_set_style_bg_color(btn,lv_color_hex(on ? 0x22314a : 0x1d2b3a),0);
+        lv_obj_set_style_bg_color(btn,
+                                  ui_theme_color(on ? UI_COLOR_SURFACE_HIGH
+                                                    : UI_COLOR_SURFACE),0);
         lv_obj_t *label=lv_obj_get_child(btn,0);
         if(label!=NULL){
-            lv_obj_set_style_text_color(label,lv_color_hex(on ? 0xffd166 : 0xd8e2ea),0);
+            lv_obj_set_style_text_color(label,
+                                        ui_theme_color(on ? UI_COLOR_ACCENT
+                                                          : UI_COLOR_TEXT_DIM),0);
         }
     }
 }
@@ -226,7 +233,8 @@ static void settings_page_build_content(int index){
         lv_obj_set_style_pad_column(row,8,0);
 
         lv_obj_t *label=settings_label_create(row,item->label,
-                                              UI_FONT_SMALL,lv_color_hex(0xd8e2ea));
+                                              UI_FONT_SMALL,
+                                              ui_theme_color(UI_COLOR_TEXT_DIM));
         lv_label_set_long_mode(label,LV_LABEL_LONG_DOT);
         lv_obj_set_width(label,76);
 
@@ -235,8 +243,9 @@ static void settings_page_build_content(int index){
 
             lv_obj_t *sw=lv_switch_create(row);
             lv_obj_set_size(sw,52,26);
-            lv_obj_set_style_bg_color(sw,lv_color_hex(0x1d2b3a),LV_PART_MAIN);
-            lv_obj_set_style_bg_color(sw,lv_color_hex(0xffd166),
+            lv_obj_set_style_bg_color(sw,ui_theme_color(UI_COLOR_TRACK),
+                                      LV_PART_MAIN);
+            lv_obj_set_style_bg_color(sw,ui_theme_color(UI_COLOR_ACCENT),
                                       LV_PART_INDICATOR|LV_STATE_CHECKED);
             if(settings_get(item->key)!=0){
                 lv_obj_add_state(sw,LV_STATE_CHECKED);
@@ -258,9 +267,12 @@ static void settings_page_build_content(int index){
             lv_obj_set_height(slider,8);
             lv_slider_set_range(slider,meta.min,meta.max);
             lv_slider_set_value(slider,(int32_t)settings_get(item->key),LV_ANIM_OFF);
-            lv_obj_set_style_bg_color(slider,lv_color_hex(0x1d2b3a),LV_PART_MAIN);
-            lv_obj_set_style_bg_color(slider,lv_color_hex(0xffd166),LV_PART_INDICATOR);
-            lv_obj_set_style_bg_color(slider,lv_color_hex(0xffd166),LV_PART_KNOB);
+            lv_obj_set_style_bg_color(slider,ui_theme_color(UI_COLOR_TRACK),
+                                      LV_PART_MAIN);
+            lv_obj_set_style_bg_color(slider,ui_theme_color(UI_COLOR_ACCENT),
+                                      LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(slider,ui_theme_color(UI_COLOR_ACCENT),
+                                      LV_PART_KNOB);
             lv_obj_set_style_pad_left(slider,10,LV_PART_MAIN);
             lv_obj_set_style_pad_right(slider,10,LV_PART_MAIN);
             lv_obj_add_event_cb(slider,settings_slider_cb,LV_EVENT_VALUE_CHANGED,
@@ -271,7 +283,8 @@ static void settings_page_build_content(int index){
                                 (void *)(uintptr_t)item->key);
 
             lv_obj_t *value=settings_label_create(row,"",
-                                                  UI_FONT_SMALL,lv_color_hex(0x90a4ae));
+                                                  UI_FONT_SMALL,
+                                                  ui_theme_color(UI_COLOR_TEXT_MUTED));
             lv_obj_set_width(value,52);
             lv_obj_set_style_text_align(value,LV_TEXT_ALIGN_RIGHT,0);
             lv_label_set_text_fmt(value,"%u%s",(unsigned)settings_get(item->key),
@@ -288,6 +301,32 @@ static void settings_page_build_content(int index){
     }
 
     lv_obj_scroll_to_y(g_page.content,0,LV_ANIM_OFF);
+}
+
+static void settings_page_apply_accent(void){
+    if(g_page.screen==NULL){
+        return;
+    }
+
+    settings_page_apply_category_style(g_page.category);
+    for(size_t i=0;i<g_page.row_count;i++){
+        settings_row_ctx_t *row=&g_page.rows[i];
+        if(row->slider!=NULL){
+            lv_obj_set_style_bg_color(row->slider,ui_theme_color(UI_COLOR_ACCENT),
+                                      LV_PART_INDICATOR);
+            lv_obj_set_style_bg_color(row->slider,ui_theme_color(UI_COLOR_ACCENT),
+                                      LV_PART_KNOB);
+        }
+        if(row->sw!=NULL){
+            lv_obj_set_style_bg_color(row->sw,ui_theme_color(UI_COLOR_ACCENT),
+                                      LV_PART_INDICATOR|LV_STATE_CHECKED);
+        }
+    }
+}
+
+static void settings_page_theme_cb(void *user_data){
+    (void)user_data;
+    settings_page_apply_accent();
 }
 
 static void settings_page_select(int index){
@@ -310,12 +349,13 @@ static void settings_page_build_sidebar(void){
     for(size_t i=0;i<count;i++){
         lv_obj_t *btn=lv_btn_create(g_page.sidebar);
         lv_obj_set_size(btn,LV_PCT(100),40);
-        lv_obj_set_style_bg_color(btn,lv_color_hex(0x1d2b3a),0);
+        lv_obj_set_style_bg_color(btn,ui_theme_color(UI_COLOR_SURFACE),0);
         lv_obj_set_style_radius(btn,8,0);
         lv_obj_set_style_shadow_width(btn,0,0);
 
         lv_obj_t *label=settings_label_create(btn,g_categories[i].name,
-                                              UI_FONT_DATE,lv_color_hex(0xd8e2ea));
+                                              UI_FONT_DATE,
+                                              ui_theme_color(UI_COLOR_TEXT_DIM));
         lv_obj_center(label);
 
         lv_obj_add_event_cb(btn,settings_category_cb,LV_EVENT_CLICKED,
@@ -371,6 +411,7 @@ static void settings_back_cb(lv_event_t *e){
 static void settings_page_delete_cb(lv_event_t *e){
     (void)e;
 
+    ui_theme_remove_listener(settings_page_theme_cb,NULL);
     settings_remove_listener(settings_page_listener,NULL);
     if(g_page.sync_timer!=NULL){
         lv_timer_del(g_page.sync_timer);
@@ -399,7 +440,8 @@ void settings_page_show(lv_obj_t *back_screen){
     settings_page_prewarm();
 
     g_page.screen=lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(g_page.screen,lv_color_hex(0x0b1020),0);
+    lv_obj_set_style_bg_color(g_page.screen,
+                              ui_theme_color(UI_COLOR_BG),0);
     lv_obj_set_style_bg_opa(g_page.screen,LV_OPA_COVER,0);
     lv_obj_clear_flag(g_page.screen,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(g_page.screen,settings_page_delete_cb,LV_EVENT_DELETE,NULL);
@@ -407,23 +449,27 @@ void settings_page_show(lv_obj_t *back_screen){
     lv_obj_t *back_btn=lv_btn_create(g_page.screen);
     lv_obj_set_size(back_btn,64,26);
     lv_obj_align(back_btn,LV_ALIGN_TOP_LEFT,8,12);
-    lv_obj_set_style_bg_color(back_btn,lv_color_hex(0x22314a),0);
+    lv_obj_set_style_bg_color(back_btn,
+                              ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
     lv_obj_set_style_radius(back_btn,8,0);
     lv_obj_set_style_shadow_width(back_btn,0,0);
     lv_obj_t *back_label=settings_label_create(back_btn,"返回",
-                                               UI_FONT_SMALL,lv_color_hex(0xd8e2ea));
+                                               UI_FONT_SMALL,
+                                               ui_theme_color(UI_COLOR_TEXT_DIM));
     lv_obj_center(back_label);
     lv_obj_add_event_cb(back_btn,settings_back_cb,LV_EVENT_CLICKED,NULL);
 
     g_page.title=settings_label_create(g_page.screen,"设置",
-                                       UI_FONT_DATE,lv_color_hex(0xf0e6d2));
+                                       UI_FONT_DATE,
+                                       ui_theme_color(UI_COLOR_TEXT));
     lv_obj_align(g_page.title,LV_ALIGN_TOP_MID,0,6);
 
     g_page.sidebar=lv_obj_create(g_page.screen);
     lv_obj_remove_style_all(g_page.sidebar);
     lv_obj_set_pos(g_page.sidebar,0,HEADER_H);
     lv_obj_set_size(g_page.sidebar,SIDEBAR_W,PAGE_H-HEADER_H);
-    lv_obj_set_style_bg_color(g_page.sidebar,lv_color_hex(0x111a2b),0);
+    lv_obj_set_style_bg_color(g_page.sidebar,
+                              ui_theme_color(UI_COLOR_SURFACE_ALT),0);
     lv_obj_set_style_bg_opa(g_page.sidebar,LV_OPA_COVER,0);
     lv_obj_set_flex_flow(g_page.sidebar,LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(g_page.sidebar,LV_FLEX_ALIGN_START,
@@ -448,6 +494,7 @@ void settings_page_show(lv_obj_t *back_screen){
 
     settings_page_build_sidebar();
     settings_page_select(0);
+    ui_theme_add_listener(settings_page_theme_cb,NULL);
 
     g_page.sync_timer=lv_timer_create(settings_page_sync_cb,SYNC_MS,NULL);
     if(g_page.sync_timer==NULL){

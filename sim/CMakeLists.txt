@@ -20,10 +20,16 @@ add_executable(p4_sim
     stubs/net_time.c
     stubs/net_wifi.c
     stubs/music_stubs.c
+    stubs/ambient_sensor.c
+    stubs/weather_service.c
+    "${MAIN_DIR}/clockui/ambient/ui_ambient.c"
     "${MAIN_DIR}/clockui/boot/ui_boot.c"
     "${MAIN_DIR}/clockui/font/ui_font.c"
     "${MAIN_DIR}/clockui/font/ui_fonts.c"
     "${MAIN_DIR}/clockui/theme/ui_theme.c"
+    "${MAIN_DIR}/clockui/icon/ui_icons.c"
+    "${MAIN_DIR}/clockui/icon/ui_weather_icon.c"
+    "${MAIN_DIR}/clockui/widgets/ui_icon_button.c"
     "${MAIN_DIR}/clockui/home/ui_home.c"
     "${MAIN_DIR}/clockui/notify_bar/ui_notify_bar.c"
     "${MAIN_DIR}/clockui/settings/settings_page.c"

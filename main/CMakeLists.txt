@@ -10,6 +10,9 @@ idf_component_register(SRCS "main.c"
                     "clockui/font/ui_font.c"
                     "clockui/font/ui_fonts.c"
                     "clockui/theme/ui_theme.c"
+                    "clockui/icon/ui_icons.c"
+                    "clockui/icon/ui_weather_icon.c"
+                    "clockui/widgets/ui_icon_button.c"
                     "clockui/settings/settings.c"
                     "clockui/settings/settings_page.c"
                     "clockui/settings/wifi/wifi_ui.c"
@@ -30,23 +33,37 @@ idf_component_register(SRCS "main.c"
                     "clockui/music/lyrics/lyrics_widget.c"
                     "clockui/music/controller/music_ctrl.c"
                     "clockui/music/widgets/music_controls_panel.c"
-                    "clockui/music/widgets/music_icons.c"
                     "clockui/music/music_app.c"
                     "clockui/music/music_page.c"
                     "clockui/music/theme/music_theme.c"
+                    "clockui/ambient/ui_ambient.c"
+                    "i2c/bsp_i2c.c"
+                    "sensors/ambient_sensor.c"
                     "net/net_wifi.c"
                     "net/net_time.c"
                     "notify/notify.c"
+                    "weather/weather_config.c"
+                    "weather/weather_jwt.c"
+                    "weather/weather_service.c"
+                    "weather/weather_console.c"
                     INCLUDE_DIRS "."
                     REQUIRES dht30
+                    monocypher
                     esp_hosted
+                    esp_rom
                     fatfs
                     nvs_flash
                     esp_driver_sdmmc
+                    esp_driver_i2c
                     esp_driver_i2s
                     esp_driver_ledc
                     esp_driver_jpeg
+                    esp_driver_uart
                     esp_hw_support
+                    esp_http_client
+                    mbedtls
+                    console
+                    esp_timer
                     esp_wifi
                     esp_netif
                     esp_event

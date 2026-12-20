@@ -6,6 +6,7 @@
 #include "SDL.h"
 #include "lvgl.h"
 
+#include "clockui/ambient/ui_ambient.h"
 #include "clockui/boot/ui_boot.h"
 #include "clockui/font/ui_fonts.h"
 #include "clockui/home/ui_home.h"
@@ -236,6 +237,8 @@ int main(int argc,char **argv){
             shot_mode=3;
         }else if(strcmp(argv[i],"--shot-boot")==0){
             shot_mode=4;
+        }else if(strcmp(argv[i],"--shot-ambient")==0){
+            shot_mode=5;
         }else if(strncmp(argv[i],"--accent=",9)==0){
             g_test_accent=(uint32_t)strtoul(argv[i]+9,NULL,16);
             g_test_accent_on=true;
@@ -351,16 +354,20 @@ int main(int argc,char **argv){
                     ui_notify_bar_open();
                 }else if(shot_mode==3){
                     settings_page_show(lv_scr_act());
+                }else if(shot_mode==5){
+                    ui_ambient_show();
                 }
-                if(shot_mode>0 && shot_mode<4){
+                if(shot_mode>0 && shot_mode!=4){
                     g_auto_shot=true;
                     g_auto_shot_at=now+800;
                     if(shot_mode==1){
                         g_auto_shot_path="sim_shot.bmp";
                     }else if(shot_mode==2){
                         g_auto_shot_path="sim_shot_bar.bmp";
-                    }else{
+                    }else if(shot_mode==3){
                         g_auto_shot_path="sim_shot_settings.bmp";
+                    }else{
+                        g_auto_shot_path="sim_shot_ambient.bmp";
                     }
                 }
             }

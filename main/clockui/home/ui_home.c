@@ -6,6 +6,7 @@
 
 #include "clockui/font/ui_fonts.h"
 #include "clockui/theme/ui_theme.h"
+#include "clockui/ambient/ui_ambient.h"
 #include "clockui/music/music_app.h"
 #include "clockui/music/music_page.h"
 #include "clockui/notify_bar/ui_notify_bar.h"
@@ -20,6 +21,7 @@ static lv_obj_t *g_week_label;
 static lv_obj_t *g_status_label;
 static lv_obj_t *g_theme_btn;
 static lv_obj_t *g_lyrics_btn;
+static lv_obj_t *g_ambient_btn;
 
 static const uint8_t *g_ttf_data;
 static size_t g_ttf_size;
@@ -65,6 +67,15 @@ static void ui_home_apply_theme(void){
                                         ui_theme_color(UI_COLOR_ACCENT_TEXT),0);
         }
     }
+    if(g_ambient_btn){
+        lv_obj_set_style_bg_color(g_ambient_btn,
+                                  ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
+        lv_obj_t *label=lv_obj_get_child(g_ambient_btn,0);
+        if(label){
+            lv_obj_set_style_text_color(label,
+                                        ui_theme_color(UI_COLOR_TEXT_DIM),0);
+        }
+    }
 }
 
 static void ui_home_theme_change_cb(void *user_data){
@@ -97,6 +108,12 @@ static void ui_home_apply_fonts(void){
     }
     if(g_lyrics_btn){
         label=lv_obj_get_child(g_lyrics_btn,0);
+        if(label){
+            lv_obj_set_style_text_font(label,font_small,0);
+        }
+    }
+    if(g_ambient_btn){
+        label=lv_obj_get_child(g_ambient_btn,0);
         if(label){
             lv_obj_set_style_text_font(label,font_small,0);
         }
@@ -165,6 +182,11 @@ static void ui_home_lyrics_event_cb(lv_event_t *event){
     music_page_show(ctrl,g_ttf_data,g_ttf_size,g_screen);
 }
 
+static void ui_home_ambient_event_cb(lv_event_t *event){
+    (void)event;
+    ui_ambient_show();
+}
+
 bool ui_home_prepare(const uint8_t *ttf_data,size_t ttf_size){
     g_ttf_data=ttf_data;
     g_ttf_size=ttf_size;
@@ -220,6 +242,14 @@ void ui_home_show(void){
     lv_label_set_text(lyrics_label,"Lyrics");
     lv_obj_center(lyrics_label);
     lv_obj_add_event_cb(g_lyrics_btn,ui_home_lyrics_event_cb,LV_EVENT_CLICKED,NULL);
+
+    g_ambient_btn=lv_btn_create(g_screen);
+    lv_obj_set_size(g_ambient_btn,90,40);
+    lv_obj_align(g_ambient_btn,LV_ALIGN_BOTTOM_RIGHT,-10,-110);
+    lv_obj_t *ambient_label=lv_label_create(g_ambient_btn);
+    lv_label_set_text(ambient_label,"Ambient");
+    lv_obj_center(ambient_label);
+    lv_obj_add_event_cb(g_ambient_btn,ui_home_ambient_event_cb,LV_EVENT_CLICKED,NULL);
 
     ui_home_apply_fonts();
     ui_home_apply_theme();

@@ -9,6 +9,8 @@
 #include "lcd/bsp_lcd.h"
 #include "lcd/bsp_touch.h"
 #include "sd/bsp_sd.h"
+#include "i2c/bsp_i2c.h"
+#include "sensors/ambient_sensor.h"
 #include "lvgl/bsp_lvgl.h"
 #include "clockui/ui_main.h"
 #include "clockui/music/music_app.h"
@@ -19,6 +21,9 @@
 #include "net/net_wifi.h"
 #include "net/net_time.h"
 #include "notify/notify.h"
+#include "weather/weather_config.h"
+#include "weather/weather_console.h"
+#include "weather/weather_service.h"
 
 static const char *TAG="MAIN";
 
@@ -44,6 +49,11 @@ void app_main(void){
     ESP_ERROR_CHECK(ret);
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
+    esp_err_t weather_cfg_ret=weather_config_init();
+    if(weather_cfg_ret!=ESP_OK){
+        ESP_LOGW(TAG,"weather config init: %s",esp_err_to_name(weather_cfg_ret));
+    }
+
     setenv("TZ","CST-8",1);
     tzset();
 
@@ -55,6 +65,12 @@ void app_main(void){
     ESP_ERROR_CHECK(bsp_lcd_init());
 
     ESP_ERROR_CHECK(bsp_sd_init());
+
+    ESP_ERROR_CHECK(bsp_i2c_init());
+    esp_err_t sensor_ret=ambient_sensor_init();
+    if(sensor_ret!=ESP_OK){
+        ESP_LOGW(TAG,"ambient sensor init: %s",esp_err_to_name(sensor_ret));
+    }
     
     bsp_touch_init();
 
@@ -75,11 +91,21 @@ void app_main(void){
         }
     }
 
+    esp_err_t weather_ret=weather_service_init();
+    if(weather_ret!=ESP_OK){
+        ESP_LOGW(TAG,"weather service init: %s",esp_err_to_name(weather_ret));
+    }
+
     ESP_LOGI(TAG,"BSP完成");
 
     ESP_ERROR_CHECK(bsp_lvgl_init());
     ESP_ERROR_CHECK(music_player_init());
     ESP_ERROR_CHECK(start_ui());
+
+    esp_err_t console_ret=weather_console_init();
+    if(console_ret!=ESP_OK){
+        ESP_LOGW(TAG,"weather console init: %s",esp_err_to_name(console_ret));
+    }
 
     while(1){
         vTaskDelay(pdMS_TO_TICKS(1000));

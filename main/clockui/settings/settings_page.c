@@ -8,6 +8,7 @@
 #include "clockui/settings/settings.h"
 #include "clockui/settings/wifi/wifi_ui.h"
 #include "clockui/theme/ui_theme.h"
+#include "clockui/widgets/ui_icon_button.h"
 #include "esp_log.h"
 
 #include "freertos/FreeRTOS.h"
@@ -163,8 +164,8 @@ static void settings_page_sync_cb(lv_timer_t *timer){
 }
 
 static void settings_page_prewarm(void){
-    ui_fonts_prewarm(UI_FONT_DATE,"设置返回");
-    ui_fonts_prewarm(UI_FONT_SMALL,"设置返回%");
+    ui_fonts_prewarm(UI_FONT_DATE,"设置");
+    ui_fonts_prewarm(UI_FONT_SMALL,"设置%");
 
     size_t count=sizeof(g_categories)/sizeof(g_categories[0]);
     for(size_t i=0;i<count;i++){
@@ -446,18 +447,7 @@ void settings_page_show(lv_obj_t *back_screen){
     lv_obj_clear_flag(g_page.screen,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(g_page.screen,settings_page_delete_cb,LV_EVENT_DELETE,NULL);
 
-    lv_obj_t *back_btn=lv_btn_create(g_page.screen);
-    lv_obj_set_size(back_btn,64,26);
-    lv_obj_align(back_btn,LV_ALIGN_TOP_LEFT,8,12);
-    lv_obj_set_style_bg_color(back_btn,
-                              ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
-    lv_obj_set_style_radius(back_btn,8,0);
-    lv_obj_set_style_shadow_width(back_btn,0,0);
-    lv_obj_t *back_label=settings_label_create(back_btn,"返回",
-                                               UI_FONT_SMALL,
-                                               ui_theme_color(UI_COLOR_TEXT_DIM));
-    lv_obj_center(back_label);
-    lv_obj_add_event_cb(back_btn,settings_back_cb,LV_EVENT_CLICKED,NULL);
+    ui_back_button_create(g_page.screen,settings_back_cb,NULL);
 
     g_page.title=settings_label_create(g_page.screen,"设置",
                                        UI_FONT_DATE,

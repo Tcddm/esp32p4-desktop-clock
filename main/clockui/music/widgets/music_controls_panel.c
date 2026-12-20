@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "music_icons.h"
+#include "clockui/icon/ui_icons.h"
 #include "clockui/theme/ui_theme.h"
 
 #define PANEL_H 112
@@ -153,9 +153,12 @@ music_controls_panel_t *music_controls_panel_create(lv_obj_t *parent,music_ctrl_
                           LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(btn_wrap,16,0);
 
-    panel->prev_btn=create_icon_button(btn_wrap,48,48,12,&music_icon_prev,&panel->prev_icon);
-    panel->play_btn=create_icon_button(btn_wrap,64,64,16,&music_icon_play,&panel->play_icon);
-    panel->next_btn=create_icon_button(btn_wrap,48,48,12,&music_icon_next,&panel->next_icon);
+    panel->prev_btn=create_icon_button(btn_wrap,48,48,12,
+                                       ui_icon_get(UI_ICON_PREV),&panel->prev_icon);
+    panel->play_btn=create_icon_button(btn_wrap,64,64,16,
+                                       ui_icon_get(UI_ICON_PLAY),&panel->play_icon);
+    panel->next_btn=create_icon_button(btn_wrap,48,48,12,
+                                       ui_icon_get(UI_ICON_NEXT),&panel->next_icon);
 
     lv_obj_add_event_cb(panel->prev_btn,prev_clicked_cb,LV_EVENT_CLICKED,panel);
     lv_obj_add_event_cb(panel->play_btn,play_clicked_cb,LV_EVENT_CLICKED,panel);
@@ -328,8 +331,8 @@ void music_controls_panel_update(music_controls_panel_t *panel,const music_ctrl_
 
     if(panel->play_icon!=NULL){
         const void *icon=(view->has_player && view->playback==MUSIC_PLAYER_PLAYING)
-                         ? (const void *)&music_icon_pause
-                         : (const void *)&music_icon_play;
+                         ? (const void *)ui_icon_get(UI_ICON_PAUSE)
+                         : (const void *)ui_icon_get(UI_ICON_PLAY);
         if(lv_img_get_src(panel->play_icon)!=icon){
             lv_img_set_src(panel->play_icon,icon);
         }

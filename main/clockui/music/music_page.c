@@ -14,6 +14,7 @@
 #include "widgets/music_controls_panel.h"
 #include "clockui/font/ui_fonts.h"
 #include "clockui/theme/ui_theme.h"
+#include "clockui/widgets/ui_icon_button.h"
 
 static const char *TAG="LYRICS_PAGE";
 
@@ -608,9 +609,7 @@ void music_page_show(music_ctrl_t *ctrl,const void *ttf_data,size_t ttf_size,
     lv_obj_align(ctx->group_btn,LV_ALIGN_TOP_RIGHT,-8,6);
     lv_obj_add_event_cb(ctx->group_btn,group_clicked_cb,LV_EVENT_CLICKED,ctx);
 
-    lv_obj_t *back_btn=create_button(ctx->screen,64,26,"Back");
-    lv_obj_align(back_btn,LV_ALIGN_TOP_LEFT,8,6);
-    lv_obj_add_event_cb(back_btn,back_clicked_cb,LV_EVENT_CLICKED,ctx);
+    ui_back_button_create(ctx->screen,back_clicked_cb,ctx);
 
     ctx->title=lv_label_create(ctx->screen);
     lv_label_set_text(ctx->title,"");

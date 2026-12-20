@@ -12,6 +12,7 @@
 #include "clockui/font/ui_fonts.h"
 #include "clockui/settings/settings_page.h"
 #include "clockui/theme/ui_theme.h"
+#include "clockui/widgets/ui_icon_button.h"
 #include "notify/notify.h"
 
 static const char *TAG="NOTIFY_BAR";
@@ -79,31 +80,6 @@ static void clear_default_style(lv_obj_t *obj){
     lv_obj_set_style_radius(obj,0,0);
     lv_obj_set_style_border_width(obj,0,0);
     lv_obj_set_style_shadow_width(obj,0,0);
-}
-
-static lv_obj_t *bar_button_create(lv_obj_t *parent,const char *text,
-                                   lv_event_cb_t cb,void *user,
-                                   lv_coord_t w,lv_coord_t h){
-    lv_obj_t *btn=lv_btn_create(parent);
-    lv_obj_clear_flag(btn,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(btn,w,h);
-    lv_obj_set_style_bg_color(btn,
-                              ui_theme_color(UI_COLOR_SURFACE_HIGH),0);
-    lv_obj_set_style_radius(btn,8,0);
-    lv_obj_set_style_shadow_width(btn,0,0);
-    lv_obj_t *label=lv_label_create(btn);
-    lv_label_set_text(label,text);
-    lv_obj_set_style_text_color(label,
-                                ui_theme_color(UI_COLOR_TEXT_DIM),0);
-    const lv_font_t *small=ui_fonts_lv_font(UI_FONT_SMALL);
-    if(small!=NULL){
-        lv_obj_set_style_text_font(label,small,0);
-    }
-    lv_obj_center(label);
-    if(cb!=NULL){
-        lv_obj_add_event_cb(btn,cb,LV_EVENT_CLICKED,user);
-    }
-    return btn;
 }
 
 typedef void (*vfill_bar_cb_t)(uint8_t percent,void *user);
@@ -285,7 +261,8 @@ static void notify_page_build(lv_obj_t *parent){
         lv_obj_set_style_text_font(notify_title,small,0);
     }
 
-    bar_button_create(notify_header,"清空",notify_clear_clicked_cb,NULL,64,28);
+    ui_icon_button_create(notify_header,UI_ICON_CLOSE,28,28,8,
+                          notify_clear_clicked_cb,NULL);
 
     g_ctx.list=lv_obj_create(g_ctx.notify_page);
     lv_obj_remove_style_all(g_ctx.list);
@@ -341,7 +318,8 @@ static void action_page_build(lv_obj_t *parent){
     lv_obj_set_style_pad_row(actions_body,8,0);
     lv_obj_set_style_pad_column(actions_body,8,0);
 
-    bar_button_create(actions_body,"设置",settings_clicked_cb,NULL,64,64);   
+    ui_icon_button_create(actions_body,UI_ICON_SETTINGS,64,64,12,
+                          settings_clicked_cb,NULL);
     vfill_bar_create(actions_body,"声音",volume_bar_cb,NULL,60,32,64);                                 
 }
 
@@ -352,7 +330,7 @@ void ui_notify_bar_init(void){
     }
 
     ui_fonts_prewarm(UI_FONT_DATE,NOTIFY_TEXT);
-    ui_fonts_prewarm(UI_FONT_SMALL,"通知操作进入设置");
+    ui_fonts_prewarm(UI_FONT_SMALL,"通知操作");
 
     g_ctx.is_open=false;
     g_ctx.page=0;

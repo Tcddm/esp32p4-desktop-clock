@@ -46,6 +46,7 @@ idf_component_register(SRCS "main.c"
                     "weather/weather_jwt.c"
                     "weather/weather_service.c"
                     "weather/weather_console.c"
+                    "clockui/ui_heap.c"
                     INCLUDE_DIRS "."
                     REQUIRES dht30
                     monocypher

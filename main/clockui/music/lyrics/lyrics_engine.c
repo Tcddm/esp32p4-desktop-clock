@@ -2,13 +2,14 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "clockui/ui_heap.h"
 
 static char *dup_cstr(const char *s){
     if(s==NULL){
         return NULL;
     }
     size_t len=strlen(s);
-    char *out=(char *)malloc(len+1);
+    char *out=(char *)ui_malloc(len+1);
     if(out==NULL){
         return NULL;
     }
@@ -27,11 +28,11 @@ void lyrics_doc_free(lyrics_doc_t *doc){
         return;
     }
     for(size_t i=0;i<doc->count;i++){
-        free(doc->lines[i].text);
-        free(doc->lines[i].translation);
-        free(doc->lines[i].segs);
+        ui_free(doc->lines[i].text);
+        ui_free(doc->lines[i].translation);
+        ui_free(doc->lines[i].segs);
     }
-    free(doc->lines);
+    ui_free(doc->lines);
     memset(doc,0,sizeof(*doc));
 }
 
@@ -41,8 +42,8 @@ esp_err_t lyrics_doc_append(lyrics_doc_t *doc,uint32_t start_ms,uint32_t end_ms,
         return ESP_ERR_INVALID_ARG;
     }
 
-    lyrics_line_t *lines=(lyrics_line_t *)realloc(doc->lines,
-                                                  (doc->count+1)*sizeof(lyrics_line_t));
+    lyrics_line_t *lines=(lyrics_line_t *)ui_realloc(doc->lines,
+                                                     (doc->count+1)*sizeof(lyrics_line_t));
     if(lines==NULL){
         return ESP_ERR_NO_MEM;
     }
@@ -57,7 +58,7 @@ esp_err_t lyrics_doc_append(lyrics_doc_t *doc,uint32_t start_ms,uint32_t end_ms,
     if(translation!=NULL && translation[0]!='\0'){
         translation_copy=dup_cstr(translation);
         if(translation_copy==NULL){
-            free(text_copy);
+            ui_free(text_copy);
             return ESP_ERR_NO_MEM;
         }
     }

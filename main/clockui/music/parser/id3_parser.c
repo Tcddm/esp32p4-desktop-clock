@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
+#include "clockui/ui_heap.h"
 #include "esp_log.h"
 
 #include "mpeg_frame.h"
@@ -27,11 +27,7 @@ typedef struct{
 } strbuf_t;
 
 static void *id3_alloc(size_t size){
-    void *p=heap_caps_malloc(size,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if(p==NULL){
-        p=malloc(size);
-    }
-    return p;
+    return ui_malloc(size);
 }
 
 static char *id3_strndup(const char *s,size_t n){
@@ -123,7 +119,7 @@ static bool id3_decode(const uint8_t *buf,size_t len,uint8_t enc,char **out,
         return false;
     }
 
-    char *s=(char *)malloc(text_len*4+1);
+    char *s=(char *)ui_malloc(text_len*4+1);
     if(s==NULL){
         return false;
     }
@@ -244,7 +240,7 @@ static void sb_init(strbuf_t *sb){
 }
 
 static void sb_free(strbuf_t *sb){
-    free(sb->buf);
+    ui_free(sb->buf);
     sb->buf=NULL;
     sb->len=0;
     sb->cap=0;
@@ -259,7 +255,7 @@ static void sb_reserve(strbuf_t *sb,size_t extra){
         while(cap<sb->len+extra+1){
             cap*=2;
         }
-        char *buf=(char *)realloc(sb->buf,cap);
+        char *buf=(char *)ui_realloc(sb->buf,cap);
         if(buf==NULL){
             sb->ok=false;
             return;

@@ -7,7 +7,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-#include "esp_heap_caps.h"
+#include "clockui/ui_heap.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -100,11 +100,7 @@ static esp_err_t player_scratch_ensure(size_t size){
     while(new_cap<size){
         new_cap*=2;
     }
-    uint8_t *p=(uint8_t *)heap_caps_realloc(g_scratch,new_cap,
-                                            MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
-    if(p==NULL){
-        p=(uint8_t *)realloc(g_scratch,new_cap);
-    }
+    uint8_t *p=(uint8_t *)ui_realloc(g_scratch,new_cap);
     if(p==NULL){
         return ESP_ERR_NO_MEM;
     }

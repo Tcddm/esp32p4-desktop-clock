@@ -22,6 +22,7 @@ add_executable(p4_sim
     stubs/music_stubs.c
     stubs/ambient_sensor.c
     stubs/weather_service.c
+    "${MAIN_DIR}/clockui/ui_heap.c"
     "${MAIN_DIR}/clockui/ambient/ui_ambient.c"
     "${MAIN_DIR}/clockui/boot/ui_boot.c"
     "${MAIN_DIR}/clockui/font/ui_font.c"

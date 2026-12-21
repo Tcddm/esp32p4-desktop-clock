@@ -25,7 +25,7 @@ static const char *TAG="CLOCK_UI";
 #define UI_BOOT_RETRY_MS 500
 #define UI_BOOT_CHUNK_SIZE (64 * 1024)
 
-#define UI_MEM_LOG_ENABLE 0
+#define UI_MEM_LOG_ENABLE 1
 #define UI_MEM_LOG_INTERVAL_MS 1000
 
 static uint8_t *s_ttf_data;

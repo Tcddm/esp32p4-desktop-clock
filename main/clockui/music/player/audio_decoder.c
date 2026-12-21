@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "clockui/ui_heap.h"
 #include "esp_log.h"
 
 #include "esp_audio_dec_default.h"
@@ -39,7 +40,7 @@ audio_decoder_t *audio_decoder_open_mp3(void){
         return NULL;
     }
 
-    dec->pcm=(uint8_t *)malloc(AUDIO_DECODER_PCM_INIT);
+    dec->pcm=(uint8_t *)ui_malloc(AUDIO_DECODER_PCM_INIT);
     if(dec->pcm==NULL){
         free(dec);
         return NULL;
@@ -56,7 +57,7 @@ audio_decoder_t *audio_decoder_open_mp3(void){
     esp_audio_err_t ret=esp_audio_simple_dec_open(&cfg,&dec->handle);
     if(ret!=ESP_AUDIO_ERR_OK){
         ESP_LOGE(TAG,"启动MP3解码器失败: %d",(int)ret);
-        free(dec->pcm);
+        ui_free(dec->pcm);
         free(dec);
         return NULL;
     }
@@ -70,7 +71,7 @@ void audio_decoder_close(audio_decoder_t *dec){
     if(dec->handle!=NULL){
         esp_audio_simple_dec_close(dec->handle);
     }
-    free(dec->pcm);
+    ui_free(dec->pcm);
     free(dec);
 }
 
@@ -117,7 +118,7 @@ esp_err_t audio_decoder_decode(audio_decoder_t *dec,const uint8_t *frame,size_t 
         if(new_cap<dec->pcm_cap*2){
             new_cap=dec->pcm_cap*2;
         }
-        uint8_t *new_pcm=(uint8_t *)realloc(dec->pcm,new_cap);
+        uint8_t *new_pcm=(uint8_t *)ui_realloc(dec->pcm,new_cap);
         if(new_pcm==NULL){
             return ESP_ERR_NO_MEM;
         }

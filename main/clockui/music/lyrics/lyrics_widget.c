@@ -1,5 +1,6 @@
 #include "lyrics_widget.h"
 #include <stdlib.h>
+#include "clockui/ui_heap.h"
 #include "clockui/theme/ui_theme.h"
 
 //切行前提前收尾，保证最后一个字完整高亮
@@ -57,7 +58,7 @@ static void lyrics_widget_constructor(const lv_obj_class_t *class_p,lv_obj_t *ob
 static void lyrics_widget_destructor(const lv_obj_class_t *class_p,lv_obj_t *obj){
     (void)class_p;
     lyrics_widget_t *w=(lyrics_widget_t *)obj;
-    free(w->lines);
+    ui_free(w->lines);
     w->lines=NULL;
 }
 
@@ -101,7 +102,7 @@ void lyrics_widget_clear_source(lv_obj_t *obj){
     if(w->content!=NULL){
         lv_obj_clean(w->content);
     }
-    free(w->lines);
+    ui_free(w->lines);
     w->lines=NULL;
     w->count=0;
     w->doc=NULL;
@@ -175,7 +176,7 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
 
     //清理旧数据
     lv_obj_clean(w->content);
-    free(w->lines);
+    ui_free(w->lines);
     w->lines=NULL;
     w->count=w->doc->count;
     w->cur_line=-1;
@@ -186,7 +187,7 @@ static esp_err_t lyrics_widget_build_lines(lyrics_widget_t *w){
     }
 
     //申请内存
-    w->lines=calloc(w->count,sizeof(lyrics_widget_line_t));
+    w->lines=ui_calloc(w->count,sizeof(lyrics_widget_line_t));
     if(w->lines==NULL){
         return ESP_ERR_NO_MEM;
     }

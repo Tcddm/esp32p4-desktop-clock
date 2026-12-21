@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "clockui/ui_heap.h"
 
 #include "esp_log.h"
 
@@ -24,7 +25,7 @@ typedef struct{
 } lrc_mark_t;
 
 static char *lrc_strndup(const char *s,size_t n){
-    char *out=(char *)malloc(n+1);
+    char *out=(char *)ui_malloc(n+1);
     if(out==NULL){
         return NULL;
     }
@@ -56,7 +57,7 @@ static void lrc_sb_reserve(lrc_strbuf_t *sb,size_t extra){
         while(cap<sb->len+extra+1){
             cap*=2;
         }
-        char *buf=(char *)realloc(sb->buf,cap);
+        char *buf=(char *)ui_realloc(sb->buf,cap);
         if(buf==NULL){
             sb->ok=false;
             return;
@@ -190,7 +191,7 @@ static bool lrc_mark_push(lrc_mark_t **marks,size_t *count,size_t *cap,
 
     if(*count>=*cap){
         size_t new_cap=(*cap==0) ? 32 : (*cap*2);
-        lrc_mark_t *buf=(lrc_mark_t *)realloc(*marks,new_cap*sizeof(lrc_mark_t));
+        lrc_mark_t *buf=(lrc_mark_t *)ui_realloc(*marks,new_cap*sizeof(lrc_mark_t));
         if(buf==NULL){
             return false;
         }
@@ -209,7 +210,7 @@ static bool lrc_seg_push(lyrics_seg_t **segs,size_t *count,size_t *cap,
                          uint32_t start_ms,uint16_t char_index){
     if(*count>=*cap){
         size_t new_cap=(*cap==0) ? 16 : (*cap*2);
-        lyrics_seg_t *buf=(lyrics_seg_t *)realloc(*segs,new_cap*sizeof(lyrics_seg_t));
+        lyrics_seg_t *buf=(lyrics_seg_t *)ui_realloc(*segs,new_cap*sizeof(lyrics_seg_t));
         if(buf==NULL){
             return false;
         }
@@ -241,7 +242,7 @@ static esp_err_t lrc_apply_segs(lyrics_line_t *line,const lrc_mark_t *marks,
         return ESP_OK;
     }
 
-    lyrics_seg_t *segs=(lyrics_seg_t *)malloc(mark_count*sizeof(lyrics_seg_t));
+    lyrics_seg_t *segs=(lyrics_seg_t *)ui_malloc(mark_count*sizeof(lyrics_seg_t));
     if(segs==NULL){
         return ESP_ERR_NO_MEM;
     }
@@ -298,7 +299,7 @@ static void lrc_merge(lyrics_doc_t *doc){
             }else{
                 size_t a=strlen(doc->lines[merged].translation);
                 size_t b=strlen(extra);
-                char *both=(char *)malloc(a+1+b+1);
+                char *both=(char *)ui_malloc(a+1+b+1);
                 if(both!=NULL){
                     memcpy(both,doc->lines[merged].translation,a);
                     both[a]=' ';
@@ -509,7 +510,7 @@ static esp_err_t lrc_parse_awlrc(lyrics_doc_t *doc,const char *field){
     }
 
     size_t cap=(b64_len/4+1)*3;
-    uint8_t *buf=(uint8_t *)malloc(cap+1);
+    uint8_t *buf=(uint8_t *)ui_malloc(cap+1);
     if(buf==NULL){
         return ESP_ERR_NO_MEM;
     }
@@ -872,7 +873,7 @@ esp_err_t lrc_load_file(lyrics_doc_t *doc,const char *path){
         return ESP_FAIL;
     }
 
-    char *buf=(char *)malloc((size_t)size+1);
+    char *buf=(char *)ui_malloc((size_t)size+1);
     if(buf==NULL){
         fclose(fp);
         return ESP_ERR_NO_MEM;

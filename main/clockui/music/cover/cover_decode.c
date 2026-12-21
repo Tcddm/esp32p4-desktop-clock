@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "clockui/ui_heap.h"
 #include "driver/jpeg_decode.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -12,6 +13,9 @@
 #define STBI_NO_STDIO
 #define STBI_NO_HDR
 #define STB_IMAGE_IMPLEMENTATION
+#define STBI_MALLOC(sz) ui_malloc(sz)
+#define STBI_REALLOC(p,newsz) ui_realloc(p,newsz)
+#define STBI_FREE(p) ui_free(p)
 #include "stb_image.h"
 
 static const char *TAG="COVER_DECODE";
@@ -29,7 +33,7 @@ void cover_image_free(cover_image_t *img){
     if(img==NULL){
         return;
     }
-    free(img->data);
+    ui_free(img->data);
     memset(img,0,sizeof(*img));
 }
 
@@ -128,12 +132,7 @@ static void cover_target_size(uint32_t sw,uint32_t sh,uint32_t *dw,uint32_t *dh)
 }
 
 static uint16_t *cover_alloc_pixels(size_t count){
-    uint16_t *p=(uint16_t *)heap_caps_malloc(count*sizeof(uint16_t),
-                                             MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    if(p==NULL){
-        p=(uint16_t *)malloc(count*sizeof(uint16_t));
-    }
-    return p;
+    return (uint16_t *)ui_malloc(count*sizeof(uint16_t));
 }
 
 static inline uint16_t cover_rgb565(uint8_t r,uint8_t g,uint8_t b){
@@ -207,7 +206,8 @@ static esp_err_t cover_decode_hw(const uint8_t *data,size_t size,
     uint8_t *padded=(uint8_t *)heap_caps_aligned_alloc(64,padded_size,
                                                        MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if(padded==NULL){
-        padded=(uint8_t *)heap_caps_aligned_alloc(64,padded_size,MALLOC_CAP_8BIT);
+        padded=(uint8_t *)heap_caps_aligned_alloc(64,padded_size,
+                                                  MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
     }
     if(padded==NULL){
         return ESP_ERR_NO_MEM;
@@ -221,7 +221,7 @@ static esp_err_t cover_decode_hw(const uint8_t *data,size_t size,
     jpeg_decoder_handle_t engine=NULL;
     esp_err_t ret=jpeg_new_decoder_engine(&eng_cfg,&engine);
     if(ret!=ESP_OK){
-        free(padded);
+        heap_caps_free(padded);
         return ret;
     }
 
@@ -237,7 +237,7 @@ static esp_err_t cover_decode_hw(const uint8_t *data,size_t size,
     jpeg_del_decoder_engine(engine);
 
     if(ret!=ESP_OK){
-        free(padded);
+        heap_caps_free(padded);
         return ret;
     }
 
@@ -247,12 +247,12 @@ static esp_err_t cover_decode_hw(const uint8_t *data,size_t size,
 
     uint16_t *dst=cover_alloc_pixels((size_t)dw*dh);
     if(dst==NULL){
-        free(padded);
+        heap_caps_free(padded);
         return ESP_ERR_NO_MEM;
     }
 
     cover_downsample_565((const uint16_t *)padded,pw,sw,sh,dst,dw,dh);
-    free(padded);
+    heap_caps_free(padded);
 
     ESP_LOGI(TAG,"基线JPEG,硬件解码并缩放: %u×%u -> %u×%u",
              (unsigned)sw,(unsigned)sh,(unsigned)dw,(unsigned)dh);

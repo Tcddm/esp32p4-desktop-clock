@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
+#include "clockui/ui_heap.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "clockui/theme/ui_theme.h"
@@ -61,14 +61,7 @@ static int32_t clamp_i32(int32_t v,int32_t lo,int32_t hi){
 }
 
 static void *alloc_mask(size_t size){
-    void *p=heap_caps_malloc(size,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if(p==NULL){
-        p=heap_caps_malloc(size,MALLOC_CAP_8BIT);
-    }
-    if(p==NULL){
-        p=malloc(size);
-    }
-    return p;
+    return ui_malloc(size);
 }
 
 void lyrics_style_init(lyrics_style_t *style){
@@ -169,9 +162,9 @@ static esp_err_t raster_text(const lv_font_t *font,const char *text,
         ci_count++;
     }
     uint16_t char_count=(ci_count>0xFFFFu) ? 0xFFFFu : (uint16_t)ci_count;
-    uint16_t *char_x=(uint16_t *)malloc(((size_t)char_count+1)*sizeof(uint16_t));
+    uint16_t *char_x=(uint16_t *)ui_malloc(((size_t)char_count+1)*sizeof(uint16_t));
     if(char_x==NULL){
-        free(pixels);
+        ui_free(pixels);
         return ESP_ERR_NO_MEM;
     }
 
@@ -335,16 +328,16 @@ void lyrics_renderer_clean(lyrics_renderer_t *renderer){
         return;
     }
     for(size_t i=0;i<renderer->count;i++){
-        free(renderer->lines[i].main.data);
-        free(renderer->lines[i].main.char_x);
-        free(renderer->lines[i].translation.data);
-        free(renderer->lines[i].translation.char_x);
+        ui_free(renderer->lines[i].main.data);
+        ui_free(renderer->lines[i].main.char_x);
+        ui_free(renderer->lines[i].translation.data);
+        ui_free(renderer->lines[i].translation.char_x);
     }
-    free(renderer->lines);
+    ui_free(renderer->lines);
     renderer->lines=NULL;
     renderer->count=0;
 
-    free(renderer->job_done);
+    ui_free(renderer->job_done);
     renderer->job_done=NULL;
     renderer->job_doc=NULL;
     renderer->job_left=0;
@@ -458,10 +451,10 @@ static void lyrics_render_worker_task(void *arg){
             xSemaphoreTake(r->lock,portMAX_DELAY);
             if(r->job_abort){
                 xSemaphoreGive(r->lock);
-                free(main_bmp.data);
-                free(main_bmp.char_x);
-                free(trans_bmp.data);
-                free(trans_bmp.char_x);
+                ui_free(main_bmp.data);
+                ui_free(main_bmp.char_x);
+                ui_free(trans_bmp.data);
+                ui_free(trans_bmp.char_x);
                 aborted=true;
                 break;
             }
@@ -597,14 +590,14 @@ esp_err_t lyrics_renderer_prepare_begin(lyrics_renderer_t *renderer,const lyrics
         return ESP_OK;
     }
 
-    renderer->lines=(lyric_bitmap_t *)calloc(doc->count,sizeof(lyric_bitmap_t));
+    renderer->lines=(lyric_bitmap_t *)ui_calloc(doc->count,sizeof(lyric_bitmap_t));
     if(renderer->lines==NULL){
         lyrics_renderer_clean(renderer);
         return ESP_ERR_NO_MEM;
     }
     renderer->count=doc->count;
 
-    renderer->job_done=(uint8_t *)calloc(doc->count,1);
+    renderer->job_done=(uint8_t *)ui_calloc(doc->count,1);
     if(renderer->job_done==NULL){
         lyrics_renderer_clean(renderer);
         return ESP_ERR_NO_MEM;

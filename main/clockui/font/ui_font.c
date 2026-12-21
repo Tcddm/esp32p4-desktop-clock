@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
+#include "clockui/ui_heap.h"
 #include "esp_log.h"
 
 static const char *TAG="UI_FONT";
@@ -34,16 +34,12 @@ struct ui_font{
 };
 
 static void *ui_font_bitmap_alloc(size_t size){
-    void *data=heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    if(data==NULL){
-        data=heap_caps_malloc(size,MALLOC_CAP_8BIT);
-    }
-    return data;
+    return ui_malloc(size);
 }
 
 static void ui_font_cache_free_bitmap(ui_font_t *font,ui_font_cache_t *entry){
     if(entry->bitmap!=NULL){
-        heap_caps_free(entry->bitmap);
+        ui_free(entry->bitmap);
         entry->bitmap=NULL;
     }
     if(font->cache_bytes>=entry->bitmap_size){
@@ -215,7 +211,7 @@ ui_font_t *ui_font_create(const uint8_t *ttf_data,size_t ttf_size,
     }
 
     font->cache_count=UI_FONT_CACHE_ENTRIES;
-    font->cache=(ui_font_cache_t *)calloc(font->cache_count,sizeof(*font->cache));
+    font->cache=(ui_font_cache_t *)ui_calloc(font->cache_count,sizeof(*font->cache));
     if(font->cache==NULL){
         free(font);
         return NULL;
@@ -223,7 +219,7 @@ ui_font_t *ui_font_create(const uint8_t *ttf_data,size_t ttf_size,
 
     font->base=lv_tiny_ttf_create_data_ex(ttf_data,ttf_size,size,UI_FONT_BASE_CACHE);
     if(font->base==NULL){
-        free(font->cache);
+        ui_free(font->cache);
         free(font);
         return NULL;
     }
@@ -256,11 +252,11 @@ void ui_font_destroy(ui_font_t *font){
         for(size_t i=0;i<font->cache_count;i++){
             ui_font_cache_t *entry=&font->cache[i];
             if(entry->bitmap!=NULL){
-                heap_caps_free(entry->bitmap);
+                ui_free(entry->bitmap);
                 entry->bitmap=NULL;
             }
         }
-        free(font->cache);
+        ui_free(font->cache);
     }
 
     if(font->base!=NULL){

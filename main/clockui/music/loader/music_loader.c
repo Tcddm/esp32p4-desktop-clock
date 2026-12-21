@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "clockui/ui_heap.h"
 
 #include "../parser/id3_parser.h"
 #include "../lyrics/lrc_parser.h"
@@ -32,7 +33,7 @@ void music_info_free(music_info_t *info){
     free(info->title);
     free(info->artist);
     free(info->album);
-    free(info->cover.data);
+    ui_free(info->cover.data);
     free(info->cover.mime);
     lyrics_doc_free(&info->lyrics);
     memset(info,0,sizeof(*info));
@@ -80,7 +81,7 @@ esp_err_t music_info_clone(music_info_t *dst,const music_info_t *src){
     dst->audio_size=src->audio_size;
 
     if(src->cover.data!=NULL && src->cover.size>0){
-        dst->cover.data=(uint8_t *)malloc(src->cover.size);
+        dst->cover.data=(uint8_t *)ui_malloc(src->cover.size);
         if(dst->cover.data==NULL){
             goto fail;
         }
@@ -105,7 +106,7 @@ esp_err_t music_info_clone(music_info_t *dst,const music_info_t *src){
         cloned->order=line->order;
         cloned->char_count=line->char_count;
         if(line->segs!=NULL && line->seg_count>0){
-            cloned->segs=(lyrics_seg_t *)malloc((size_t)line->seg_count*sizeof(lyrics_seg_t));
+            cloned->segs=(lyrics_seg_t *)ui_malloc((size_t)line->seg_count*sizeof(lyrics_seg_t));
             if(cloned->segs==NULL){
                 goto fail;
             }

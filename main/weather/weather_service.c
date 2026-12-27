@@ -1,9 +1,11 @@
 #include "weather_service.h"
 
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "freertos/FreeRTOS.h"
@@ -18,17 +20,21 @@
 #include "net/net_time.h"
 #include "net/net_wifi.h"
 #include "cJSON.h"
+#include "sd/bsp_sd.h"
 #include "weather/weather_config.h"
 #include "weather/weather_jwt.h"
 
 static const char *TAG="WEATHER_SERVICE";
 
-#define WEATHER_REFRESH_MS (30*60*1000)
+#define WEATHER_REFRESH_SEC (30*60)
+#define WEATHER_REFRESH_MS (WEATHER_REFRESH_SEC*1000)
 #define WEATHER_RETRY_MS (60*1000)
 #define WEATHER_HTTP_TIMEOUT_MS 10000
 #define WEATHER_RESP_MAX 8192
 #define WEATHER_TASK_STACK 24576
 #define WEATHER_TASK_PRIO 3
+#define WEATHER_CACHE_VERSION 1
+#define WEATHER_CACHE_BUF_MAX 1024
 
 typedef struct{
     char *buf;
@@ -43,6 +49,10 @@ static weather_data_t g_data;
 static volatile bool g_refresh_requested;
 static int64_t g_next_attempt_ms;
 static bool g_inited;
+static volatile bool g_cache_loaded;
+static volatile bool g_cache_dirty;
+static volatile bool g_cache_remove_requested;
+static volatile bool g_cache_fresh_checked;
 
 static void weather_copy_text(char *dst,size_t cap,const char *src){
     if(dst==NULL || cap==0){
@@ -76,6 +86,188 @@ static bool json_number(cJSON *obj,const char *key,double *out){
     }
     *out=item->valuedouble;
     return true;
+}
+
+static bool weather_cache_ensure_dir(const char *path){
+    if(path==NULL){
+        return false;
+    }
+    struct stat st;
+    if(stat(path,&st)==0){
+        return true;
+    }
+    if(mkdir(path,0777)==0){
+        return true;
+    }
+    return errno==EEXIST;
+}
+
+static bool weather_cache_ensure_dirs(void){
+    return weather_cache_ensure_dir(BSP_SD_CLOCKUI_DIR) &&
+           weather_cache_ensure_dir(BSP_SD_WEATHER_DIR);
+}
+
+static esp_err_t weather_cache_save(const weather_data_t *data){
+    if(data==NULL || !data->valid){
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    cJSON *root=cJSON_CreateObject();
+    if(root==NULL){
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddNumberToObject(root,"version",WEATHER_CACHE_VERSION);
+    cJSON_AddNumberToObject(root,"saved_at",(double)data->fetched_at);
+    cJSON_AddStringToObject(root,"condition",data->condition);
+    cJSON_AddNumberToObject(root,"condition_code",data->condition_code);
+    cJSON_AddStringToObject(root,"city",data->city);
+    cJSON_AddNumberToObject(root,"temperature_c",(double)data->temperature_c);
+    cJSON_AddNumberToObject(root,"temp_max_c",(double)data->temp_max_c);
+    cJSON_AddNumberToObject(root,"temp_min_c",(double)data->temp_min_c);
+    cJSON_AddNumberToObject(root,"wind_scale",data->wind_scale);
+    cJSON_AddStringToObject(root,"updated",data->updated);
+    char *body=cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if(body==NULL){
+        return ESP_ERR_NO_MEM;
+    }
+
+    if(!bsp_sd_lock(1000)){
+        cJSON_free(body);
+        return ESP_ERR_TIMEOUT;
+    }
+    if(bsp_sd_get_card()==NULL){
+        bsp_sd_unlock();
+        cJSON_free(body);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_err_t err=ESP_OK;
+    if(!weather_cache_ensure_dirs()){
+        err=ESP_FAIL;
+        goto done;
+    }
+
+    FILE *fp=fopen(BSP_SD_WEATHER_CACHE_TMP_PATH,"wb");
+    if(fp==NULL){
+        err=ESP_FAIL;
+        goto done;
+    }
+
+    size_t len=strlen(body);
+    bool write_ok=(fwrite(body,1,len,fp)==len);
+    if(fclose(fp)!=0){
+        write_ok=false;
+    }
+    if(!write_ok){
+        remove(BSP_SD_WEATHER_CACHE_TMP_PATH);
+        err=ESP_FAIL;
+        goto done;
+    }
+
+    if(rename(BSP_SD_WEATHER_CACHE_TMP_PATH,BSP_SD_WEATHER_CACHE_PATH)!=0){
+        remove(BSP_SD_WEATHER_CACHE_PATH);
+        if(rename(BSP_SD_WEATHER_CACHE_TMP_PATH,BSP_SD_WEATHER_CACHE_PATH)!=0){
+            remove(BSP_SD_WEATHER_CACHE_TMP_PATH);
+            err=ESP_FAIL;
+        }
+    }
+
+done:
+    bsp_sd_unlock();
+    cJSON_free(body);
+    return err;
+}
+
+static esp_err_t weather_cache_load(weather_data_t *out){
+    if(out==NULL){
+        return ESP_ERR_INVALID_ARG;
+    }
+    memset(out,0,sizeof(*out));
+
+    if(!bsp_sd_lock(1000)){
+        return ESP_ERR_TIMEOUT;
+    }
+    if(bsp_sd_get_card()==NULL){
+        bsp_sd_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    FILE *fp=fopen(BSP_SD_WEATHER_CACHE_PATH,"rb");
+    if(fp==NULL){
+        bsp_sd_unlock();
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    char buf[WEATHER_CACHE_BUF_MAX];
+    size_t rd=fread(buf,1,sizeof(buf)-1,fp);
+    int extra=fgetc(fp);
+    bool read_err=(ferror(fp)!=0);
+    fclose(fp);
+    bsp_sd_unlock();
+
+    if(read_err || rd==0 || extra!=EOF){
+        return ESP_ERR_INVALID_SIZE;
+    }
+    buf[rd]='\0';
+
+    cJSON *root=cJSON_Parse(buf);
+    if(root==NULL){
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    double version=0.0;
+    double condition_code=0.0;
+    double temperature=0.0;
+    double temp_max=0.0;
+    double temp_min=0.0;
+    double wind_scale=0.0;
+    double saved_at=0.0;
+    const char *condition=json_string(root,"condition");
+    const char *city=json_string(root,"city");
+    const char *updated=json_string(root,"updated");
+    bool ok=json_number(root,"version",&version) &&
+            (int)version==WEATHER_CACHE_VERSION &&
+            condition!=NULL && condition[0]!='\0' &&
+            json_number(root,"condition_code",&condition_code) &&
+            json_number(root,"temperature_c",&temperature) &&
+            json_number(root,"temp_max_c",&temp_max) &&
+            json_number(root,"temp_min_c",&temp_min) &&
+            json_number(root,"wind_scale",&wind_scale) &&
+            isfinite(temperature) && isfinite(temp_max) && isfinite(temp_min);
+
+    if(ok){
+        weather_copy_text(out->condition,sizeof(out->condition),condition);
+        out->condition_code=(int)(condition_code+0.5);
+        weather_copy_text(out->city,sizeof(out->city),city);
+        out->temperature_c=(float)temperature;
+        out->temp_max_c=(float)temp_max;
+        out->temp_min_c=(float)temp_min;
+        out->wind_scale=(int)(wind_scale+0.5);
+        weather_copy_text(out->updated,sizeof(out->updated),updated);
+        if(json_number(root,"saved_at",&saved_at) && saved_at>0.0){
+            out->fetched_at=(int64_t)saved_at;
+        }
+        out->valid=true;
+        out->last_err=ESP_OK;
+    }
+
+    cJSON_Delete(root);
+    return ok ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+}
+
+static esp_err_t weather_cache_remove(void){
+    if(!bsp_sd_lock(1000)){
+        return ESP_ERR_TIMEOUT;
+    }
+    if(bsp_sd_get_card()==NULL){
+        bsp_sd_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
+    remove(BSP_SD_WEATHER_CACHE_PATH);
+    remove(BSP_SD_WEATHER_CACHE_TMP_PATH);
+    bsp_sd_unlock();
+    return ESP_OK;
 }
 
 static esp_err_t http_event_cb(esp_http_client_event_t *evt){
@@ -457,6 +649,24 @@ static void weather_set_snapshot(const weather_data_t *data){
     xSemaphoreGive(g_lock);
 }
 
+static bool weather_restore_snapshot(const weather_data_t *cached){
+    if(cached==NULL || !cached->valid){
+        return false;
+    }
+    if(g_lock==NULL || xSemaphoreTake(g_lock,portMAX_DELAY)!=pdTRUE){
+        return false;
+    }
+    bool applied=false;
+    if(!g_data.valid){
+        g_data=*cached;
+        g_data.valid=true;
+        g_data.last_err=ESP_OK;
+        applied=true;
+    }
+    xSemaphoreGive(g_lock);
+    return applied;
+}
+
 static void weather_mark_error(esp_err_t err){
     if(g_lock==NULL || xSemaphoreTake(g_lock,portMAX_DELAY)!=pdTRUE){
         return;
@@ -545,6 +755,7 @@ static esp_err_t weather_update(void){
                       cfg.city_name[0]!='\0'?cfg.city_name:cfg.city);
 
     time_t now=time(NULL);
+    next.fetched_at=(int64_t)now;
     struct tm tm_now;
     localtime_r(&now,&tm_now);
     strftime(next.updated,sizeof(next.updated),"%H:%M",&tm_now);
@@ -565,6 +776,50 @@ static void weather_task(void *arg){
     (void)arg;
 
     for(;;){
+        if(g_cache_remove_requested && bsp_sd_is_mounted()){
+            esp_err_t err=weather_cache_remove();
+            if(err==ESP_OK){
+                g_cache_remove_requested=false;
+                g_cache_loaded=true;
+                g_cache_fresh_checked=true;
+            }
+        }
+
+        if(!g_cache_loaded && !g_cache_remove_requested && bsp_sd_is_mounted()){
+            weather_data_t cached;
+            esp_err_t err=weather_cache_load(&cached);
+            if(err==ESP_OK){
+                if(weather_restore_snapshot(&cached)){
+                    g_cache_fresh_checked=false;
+                    ESP_LOGI(TAG,"weather cache loaded: %s %.0f/%.0f",
+                             cached.condition,(double)cached.temp_max_c,
+                             (double)cached.temp_min_c);
+                }
+                g_cache_loaded=true;
+            }else if(err!=ESP_ERR_TIMEOUT && err!=ESP_ERR_INVALID_STATE){
+                g_cache_loaded=true;
+                g_cache_fresh_checked=true;
+            }
+        }
+
+        if(g_cache_loaded && !g_cache_fresh_checked && net_time_synced()){
+            weather_data_t snapshot;
+            if(weather_service_get(&snapshot) && snapshot.fetched_at>0){
+                int64_t now_s=(int64_t)time(NULL);
+                if(now_s>=snapshot.fetched_at){
+                    int64_t age_s=now_s-snapshot.fetched_at;
+                    if(age_s<WEATHER_REFRESH_SEC && !g_refresh_requested){
+                        int64_t remain_ms=(WEATHER_REFRESH_SEC-age_s)*1000;
+                        int64_t now_ms=esp_timer_get_time()/1000;
+                        g_next_attempt_ms=now_ms+remain_ms;
+                        ESP_LOGI(TAG,"weather cache fresh: age=%llds next=%llds",
+                                 (long long)age_s,(long long)(remain_ms/1000));
+                    }
+                }
+            }
+            g_cache_fresh_checked=true;
+        }
+
         int64_t now_ms=esp_timer_get_time()/1000;
         bool can_run=weather_config_ready() &&
                      net_wifi_conn_state()==NET_CONN_CONNECTED &&
@@ -576,11 +831,31 @@ static void weather_task(void *arg){
             esp_err_t err=weather_update();
             now_ms=esp_timer_get_time()/1000;
             if(err==ESP_OK){
+                g_cache_fresh_checked=true;
+                if(!g_cache_remove_requested){
+                    g_cache_dirty=true;
+                }
                 g_next_attempt_ms=now_ms+WEATHER_REFRESH_MS;
             }else{
                 weather_mark_error(err);
                 g_next_attempt_ms=now_ms+WEATHER_RETRY_MS;
                 ESP_LOGW(TAG,"weather update failed: %s",esp_err_to_name(err));
+            }
+        }
+
+        if(g_cache_dirty && !g_cache_remove_requested && bsp_sd_is_mounted()){
+            weather_data_t snapshot;
+            if(weather_service_get(&snapshot)){
+                esp_err_t err=weather_cache_save(&snapshot);
+                if(err==ESP_OK){
+                    g_cache_dirty=false;
+                    ESP_LOGI(TAG,"weather cache saved");
+                }else if(err!=ESP_ERR_TIMEOUT && err!=ESP_ERR_INVALID_STATE){
+                    g_cache_dirty=false;
+                    ESP_LOGW(TAG,"weather cache save failed: %s",esp_err_to_name(err));
+                }
+            }else{
+                g_cache_dirty=false;
             }
         }
 
@@ -604,8 +879,12 @@ esp_err_t weather_service_init(void){
     }
 
     memset(&g_data,0,sizeof(g_data));
-    g_refresh_requested=true;
+    g_refresh_requested=false;
     g_next_attempt_ms=0;
+    g_cache_loaded=false;
+    g_cache_dirty=false;
+    g_cache_remove_requested=false;
+    g_cache_fresh_checked=false;
 
     BaseType_t ret=xTaskCreate(weather_task,"weather",WEATHER_TASK_STACK,NULL,
                                WEATHER_TASK_PRIO,&g_task);
@@ -648,5 +927,13 @@ void weather_service_clear(void){
         return;
     }
     memset(&g_data,0,sizeof(g_data));
+    g_cache_dirty=false;
+    g_cache_loaded=true;
+    g_cache_remove_requested=true;
+    g_cache_fresh_checked=true;
+    g_next_attempt_ms=0;
     xSemaphoreGive(g_lock);
+    if(g_task!=NULL){
+        xTaskNotifyGive(g_task);
+    }
 }

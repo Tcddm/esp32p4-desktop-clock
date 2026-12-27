@@ -6,6 +6,13 @@
 
 #define BSP_SD_MOUNT_POINT "/sdcard"
 
+#define BSP_SD_CLOCKUI_DIR BSP_SD_MOUNT_POINT "/clockui"
+#define BSP_SD_FONT_DIR BSP_SD_CLOCKUI_DIR "/fonts"
+#define BSP_SD_WEATHER_DIR BSP_SD_CLOCKUI_DIR "/weather"
+#define BSP_SD_FONT_PATH BSP_SD_FONT_DIR "/ui.ttf"
+#define BSP_SD_WEATHER_CACHE_PATH BSP_SD_WEATHER_DIR "/weather.json"
+#define BSP_SD_WEATHER_CACHE_TMP_PATH BSP_SD_WEATHER_DIR "/weather.tmp"
+
 esp_err_t bsp_sd_init(void);
 esp_err_t bsp_sd_mount(void);
 esp_err_t bsp_sd_unmount(void);

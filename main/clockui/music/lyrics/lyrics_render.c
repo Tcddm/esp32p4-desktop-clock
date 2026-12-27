@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "clockui/theme/ui_theme.h"
+#include "clockui/font/ui_font.h"
 #include "misc/lv_txt.h"
 
 #include "freertos/FreeRTOS.h"
@@ -32,8 +33,8 @@ typedef struct{
 } lyric_bitmap_t;
 
 struct lyrics_renderer{
-    lv_font_t *font;
-    lv_font_t *font_translation;
+    ui_font_t *font;
+    ui_font_t *font_translation;
     bool owns_fonts;
     lyrics_style_t style;
     lyric_bitmap_t *lines;
@@ -80,6 +81,14 @@ void lyrics_style_init(lyrics_style_t *style){
     style->color_highlight=ui_theme_color(UI_COLOR_ACCENT);
 }
 
+static uint32_t lyrics_next_letter(const char *text,uint32_t index){
+    if(text[index]=='\0'){
+        return 0;
+    }
+    uint32_t i=index;
+    return _lv_txt_encoded_next(text,&i);
+}
+
 static esp_err_t measure_text(const lv_font_t *font,const char *text,
                               const lyrics_style_t *style,line_bitmap_t *out){
     const lv_coord_t line_height=font->line_height;
@@ -94,8 +103,9 @@ static esp_err_t measure_text(const lv_font_t *font,const char *text,
 
     while(text[i]!='\0'){
         uint32_t letter=_lv_txt_encoded_next(text,&i);
+        uint32_t next=lyrics_next_letter(text,i);
         lv_font_glyph_dsc_t g;
-        if(lv_font_get_glyph_dsc(font,&g,letter,0)){
+        if(lv_font_get_glyph_dsc(font,&g,letter,next)){
             if(g.box_w>0 && g.box_h>0){
                 int32_t gx=pen+g.ofs_x;
                 int32_t gy=(line_height-base_line)-g.box_h-g.ofs_y;
@@ -183,8 +193,9 @@ static esp_err_t raster_text(const lv_font_t *font,const char *text,
         }
 
         uint32_t letter=_lv_txt_encoded_next(text,&i);
+        uint32_t next=lyrics_next_letter(text,i);
         lv_font_glyph_dsc_t g;
-        if(lv_font_get_glyph_dsc(font,&g,letter,0)){
+        if(lv_font_get_glyph_dsc(font,&g,letter,next)){
             if(g.box_w>0 && g.box_h>0){
                 const lv_font_t *resolved=(g.resolved_font!=NULL) ? g.resolved_font : font;
                 const uint8_t *map=lv_font_get_glyph_bitmap(resolved,letter);
@@ -261,17 +272,18 @@ static esp_err_t create_fonts(const void *ttf_data,size_t ttf_size,
 
     const lyrics_style_t *style=&renderer->style;
 
-    renderer->font=lv_tiny_ttf_create_data_ex(ttf_data,ttf_size,style->font_size,
-                                              style->glyph_cache_size);
+    renderer->font=ui_font_create((const uint8_t *)ttf_data,ttf_size,
+                                  style->font_size,
+                                  style->glyph_cache_size);
     if(renderer->font==NULL){
         return ESP_FAIL;
     }
 
-    renderer->font_translation=lv_tiny_ttf_create_data_ex(ttf_data,ttf_size,
-                                                          style->translation_font_size,
-                                                          style->glyph_cache_size);
+    renderer->font_translation=ui_font_create((const uint8_t *)ttf_data,ttf_size,
+                                              style->translation_font_size,
+                                              style->glyph_cache_size);
     if(renderer->font_translation==NULL){
-        lv_tiny_ttf_destroy(renderer->font);
+        ui_font_destroy(renderer->font);
         renderer->font=NULL;
         return ESP_FAIL;
     }
@@ -312,11 +324,11 @@ lyrics_renderer_t *lyrics_renderer_create(const void *ttf_data,size_t ttf_size,
 static void free_fonts(lyrics_renderer_t *renderer){
     if(renderer->owns_fonts){
         if(renderer->font!=NULL){
-            lv_tiny_ttf_destroy(renderer->font);
+            ui_font_destroy(renderer->font);
             renderer->font=NULL;
         }
         if(renderer->font_translation!=NULL){
-            lv_tiny_ttf_destroy(renderer->font_translation);
+            ui_font_destroy(renderer->font_translation);
             renderer->font_translation=NULL;
         }
     }
@@ -442,10 +454,10 @@ static void lyrics_render_worker_task(void *arg){
 
             esp_err_t err=ESP_FAIL;
             if(r->font!=NULL){
-                err=render_text(r->font,text,&r->style,&main_bmp);
+                err=render_text(ui_font_lv_font(r->font),text,&r->style,&main_bmp);
             }
             if(has_trans && r->font_translation!=NULL){
-                render_text(r->font_translation,trans,&r->style,&trans_bmp);
+                render_text(ui_font_lv_font(r->font_translation),trans,&r->style,&trans_bmp);
             }
 
             xSemaphoreTake(r->lock,portMAX_DELAY);
@@ -731,16 +743,18 @@ lv_coord_t lyrics_renderer_main_line_height(const lyrics_renderer_t *renderer){
     if(renderer==NULL || renderer->font==NULL){
         return 0;
     }
-    return (renderer->font->line_height>0) ? renderer->font->line_height
-                                           : renderer->style.font_size;
+    const lv_font_t *font=ui_font_lv_font(renderer->font);
+    return (font->line_height>0) ? font->line_height
+                                 : renderer->style.font_size;
 }
 
 lv_coord_t lyrics_renderer_translation_line_height(const lyrics_renderer_t *renderer){
     if(renderer==NULL){
         return 0;
     }
-    if(renderer->font_translation!=NULL && renderer->font_translation->line_height>0){
-        return renderer->font_translation->line_height;
+    const lv_font_t *font=ui_font_lv_font(renderer->font_translation);
+    if(font!=NULL && font->line_height>0){
+        return font->line_height;
     }
     return renderer->style.translation_font_size;
 }

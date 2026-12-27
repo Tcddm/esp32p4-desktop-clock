@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -17,6 +18,7 @@ typedef struct{
     float temp_min_c;
     int wind_scale;
     char updated[24];
+    int64_t fetched_at;
     esp_err_t last_err;
 } weather_data_t;
 

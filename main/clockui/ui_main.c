@@ -16,7 +16,7 @@
 
 static const char *TAG="CLOCK_UI";
 
-#define UI_FONT_FS_PATH "/sdcard/fonts/ui.ttf"
+#define UI_FONT_FS_PATH BSP_SD_FONT_PATH
 #define UI_FONT_MAX_SIZE (24 * 1024 * 1024)
 
 #define UI_BOOT_TASK_STACK 8192

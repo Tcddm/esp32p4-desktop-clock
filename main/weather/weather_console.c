@@ -97,7 +97,7 @@ static int weather_cmd(int argc,char **argv){
             printf("清空失败: %s\n",esp_err_to_name(err));
             return 1;
         }
-        printf("已清空天气配置和坐标缓存\n");
+        printf("已清空天气配置、坐标和天气缓存\n");
         return 0;
     }
 

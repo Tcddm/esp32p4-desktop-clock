@@ -93,7 +93,7 @@ static int ota_url_cmd(const char *value){
             printf("清除失败: %s\n",esp_err_to_name(err));
             return 1;
         }
-        printf("升级地址已清除\n");
+        printf("已恢复默认升级地址\n");
         return 0;
     }
 

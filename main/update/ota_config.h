@@ -6,6 +6,7 @@
 #include "esp_err.h"
 
 #define OTA_URL_MAX 256
+#define OTA_DEFAULT_URL "https://github.com/Tcddm/esp32p4-desktop-clock/releases/latest/download/manifest.json"
 
 esp_err_t ota_config_init(void);
 void ota_config_get_url(char *out,size_t cap);

@@ -13,7 +13,7 @@ static const char *TAG="OTA_CONFIG";
 
 #define OTA_NVS_NAMESPACE "ota"
 
-static char g_url[OTA_URL_MAX];
+static char g_url[OTA_URL_MAX]=OTA_DEFAULT_URL;
 static SemaphoreHandle_t g_lock;
 static bool g_inited;
 
@@ -29,7 +29,7 @@ static bool cfg_url_ok(const char *url){
 }
 
 static void cfg_load_locked(void){
-    memset(g_url,0,sizeof(g_url));
+    snprintf(g_url,sizeof(g_url),"%s",OTA_DEFAULT_URL);
 
     nvs_handle_t handle;
     esp_err_t err=nvs_open(OTA_NVS_NAMESPACE,NVS_READONLY,&handle);
@@ -40,10 +40,11 @@ static void cfg_load_locked(void){
         return;
     }
 
-    size_t len=sizeof(g_url);
-    err=nvs_get_str(handle,"url",g_url,&len);
-    if(err!=ESP_OK || !cfg_url_ok(g_url)){
-        g_url[0]='\0';
+    char saved[OTA_URL_MAX];
+    size_t len=sizeof(saved);
+    err=nvs_get_str(handle,"url",saved,&len);
+    if(err==ESP_OK && cfg_url_ok(saved)){
+        snprintf(g_url,sizeof(g_url),"%s",saved);
     }
     nvs_close(handle);
 }
@@ -60,7 +61,7 @@ esp_err_t ota_config_init(void){
 
     cfg_load_locked();
     g_inited=true;
-    ESP_LOGI(TAG,"config init: url=%s",g_url[0]!='\0'?g_url:"(unset)");
+    ESP_LOGI(TAG,"config init: url=%s",g_url);
     return ESP_OK;
 }
 
@@ -69,7 +70,9 @@ void ota_config_get_url(char *out,size_t cap){
         return;
     }
     out[0]='\0';
-    if(!g_inited || g_lock==NULL || xSemaphoreTake(g_lock,portMAX_DELAY)!=pdTRUE){
+    if(!g_inited || g_lock==NULL ||
+       xSemaphoreTake(g_lock,portMAX_DELAY)!=pdTRUE){
+        snprintf(out,cap,"%s",OTA_DEFAULT_URL);
         return;
     }
     snprintf(out,cap,"%s",g_url);
@@ -77,8 +80,9 @@ void ota_config_get_url(char *out,size_t cap){
 }
 
 bool ota_config_has_url(void){
-    if(!g_inited || g_lock==NULL || xSemaphoreTake(g_lock,portMAX_DELAY)!=pdTRUE){
-        return false;
+    if(!g_inited || g_lock==NULL ||
+       xSemaphoreTake(g_lock,portMAX_DELAY)!=pdTRUE){
+        return true;
     }
     bool has=(g_url[0]!='\0');
     xSemaphoreGive(g_lock);
@@ -121,7 +125,7 @@ esp_err_t ota_config_clear_url(void){
 
     char old[OTA_URL_MAX];
     snprintf(old,sizeof(old),"%s",g_url);
-    g_url[0]='\0';
+    snprintf(g_url,sizeof(g_url),"%s",OTA_DEFAULT_URL);
 
     nvs_handle_t handle;
     esp_err_t err=nvs_open(OTA_NVS_NAMESPACE,NVS_READWRITE,&handle);

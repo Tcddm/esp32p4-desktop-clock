@@ -22,6 +22,8 @@ add_executable(p4_sim
     stubs/music_stubs.c
     stubs/ambient_sensor.c
     stubs/weather_service.c
+    stubs/ota_service.c
+    stubs/ota_config.c
     "${MAIN_DIR}/clockui/ui_heap.c"
     "${MAIN_DIR}/clockui/ambient/ui_ambient.c"
     "${MAIN_DIR}/clockui/boot/ui_boot.c"
@@ -34,6 +36,7 @@ add_executable(p4_sim
     "${MAIN_DIR}/clockui/home/ui_home.c"
     "${MAIN_DIR}/clockui/notify_bar/ui_notify_bar.c"
     "${MAIN_DIR}/clockui/settings/settings_page.c"
+    "${MAIN_DIR}/clockui/settings/update/update_ui.c"
     "${MAIN_DIR}/clockui/settings/wifi/wifi_ui.c"
     "${MAIN_DIR}/clockui/settings/wifi/settings_wifi.c"
     "${MAIN_DIR}/notify/notify.c"

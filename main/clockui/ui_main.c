@@ -9,6 +9,7 @@
 #include "home/ui_home.h"
 #include "lvgl/bsp_lvgl.h"
 #include "sd/bsp_sd.h"
+#include "update/ota_service.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -25,7 +26,7 @@ static const char *TAG="CLOCK_UI";
 #define UI_BOOT_RETRY_MS 500
 #define UI_BOOT_CHUNK_SIZE (64 * 1024)
 
-#define UI_MEM_LOG_ENABLE 1
+#define UI_MEM_LOG_ENABLE 0
 #define UI_MEM_LOG_INTERVAL_MS 1000
 
 static uint8_t *s_ttf_data;
@@ -152,6 +153,8 @@ static void ui_boot_task(void *arg){
         ui_boot_destroy();
         bsp_lvgl_unlock();
     }
+
+    ota_service_mark_boot_valid();
 
     vTaskDelete(NULL);
 }

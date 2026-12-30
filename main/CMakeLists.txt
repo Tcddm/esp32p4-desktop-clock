@@ -15,6 +15,7 @@ idf_component_register(SRCS "main.c"
                     "clockui/widgets/ui_icon_button.c"
                     "clockui/settings/settings.c"
                     "clockui/settings/settings_page.c"
+                    "clockui/settings/update/update_ui.c"
                     "clockui/settings/wifi/wifi_ui.c"
                     "clockui/settings/wifi/settings_wifi.c"
                     "clockui/notify_bar/ui_notify_bar.c"
@@ -47,6 +48,13 @@ idf_component_register(SRCS "main.c"
                     "weather/weather_service.c"
                     "weather/weather_console.c"
                     "clockui/ui_heap.c"
+                    "app_version.c"
+                    "update/update_manifest.c"
+                    "update/ota_source_sd.c"
+                    "update/ota_source_http.c"
+                    "update/ota_service.c"
+                    "update/ota_config.c"
+                    "update/ota_console.c"
                     INCLUDE_DIRS "."
                     REQUIRES dht30
                     monocypher
@@ -61,6 +69,8 @@ idf_component_register(SRCS "main.c"
                     esp_driver_jpeg
                     esp_driver_uart
                     esp_hw_support
+                    esp_app_format
+                    app_update
                     esp_http_client
                     mbedtls
                     console

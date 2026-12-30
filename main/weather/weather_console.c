@@ -11,7 +11,7 @@
 
 static const char *TAG="WEATHER_CONSOLE";
 
-static esp_console_repl_t *g_repl;
+static bool g_inited;
 
 static int hex_value(char c){
     if(c>='0' && c<='9'){
@@ -149,22 +149,8 @@ static int weather_cmd(int argc,char **argv){
 }
 
 esp_err_t weather_console_init(void){
-    if(g_repl!=NULL){
+    if(g_inited){
         return ESP_OK;
-    }
-
-    esp_console_repl_config_t repl_config=ESP_CONSOLE_REPL_CONFIG_DEFAULT();
-    repl_config.prompt="clock>";
-    repl_config.max_cmdline_length=256;
-    repl_config.max_cmdline_args=8;
-
-    esp_console_dev_uart_config_t uart_config=ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
-
-    esp_err_t err=esp_console_new_repl_uart(&uart_config,&repl_config,&g_repl);
-    if(err!=ESP_OK){
-        ESP_LOGW(TAG,"repl init failed: %s",esp_err_to_name(err));
-        g_repl=NULL;
-        return err;
     }
 
     esp_console_cmd_t cmd={
@@ -173,15 +159,13 @@ esp_err_t weather_console_init(void){
         .hint="status|host|kid|iss|sub|seed|city|fetch|clear",
         .func=weather_cmd,
     };
-    esp_console_cmd_register(&cmd);
-    esp_console_register_help_command();
-
-    err=esp_console_start_repl(g_repl);
+    esp_err_t err=esp_console_cmd_register(&cmd);
     if(err!=ESP_OK){
-        ESP_LOGW(TAG,"repl start failed: %s",esp_err_to_name(err));
+        ESP_LOGW(TAG,"register failed: %s",esp_err_to_name(err));
         return err;
     }
 
-    ESP_LOGI(TAG,"console started");
+    g_inited=true;
+    ESP_LOGI(TAG,"console command ready");
     return ESP_OK;
 }

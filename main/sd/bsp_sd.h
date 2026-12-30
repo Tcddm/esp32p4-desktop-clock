@@ -12,6 +12,9 @@
 #define BSP_SD_FONT_PATH BSP_SD_FONT_DIR "/ui.ttf"
 #define BSP_SD_WEATHER_CACHE_PATH BSP_SD_WEATHER_DIR "/weather.json"
 #define BSP_SD_WEATHER_CACHE_TMP_PATH BSP_SD_WEATHER_DIR "/weather.tmp"
+#define BSP_SD_UPDATE_DIR BSP_SD_CLOCKUI_DIR "/update"
+#define BSP_SD_UPDATE_MANIFEST_PATH BSP_SD_UPDATE_DIR "/manifest.json"
+#define BSP_SD_UPDATE_FIRMWARE_PATH BSP_SD_UPDATE_DIR "/p4test.bin"
 
 esp_err_t bsp_sd_init(void);
 esp_err_t bsp_sd_mount(void);

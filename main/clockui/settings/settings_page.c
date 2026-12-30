@@ -6,6 +6,7 @@
 
 #include "clockui/font/ui_fonts.h"
 #include "clockui/settings/settings.h"
+#include "clockui/settings/update/update_ui.h"
 #include "clockui/settings/wifi/wifi_ui.h"
 #include "clockui/theme/ui_theme.h"
 #include "clockui/widgets/ui_icon_button.h"
@@ -52,7 +53,8 @@ static const settings_item_t g_audio_items[]={
 static const settings_category_t g_categories[]={
     {"网络",g_net_items,sizeof(g_net_items)/sizeof(g_net_items[0]),wifi_ui_build},
     {"显示",g_display_items,sizeof(g_display_items)/sizeof(g_display_items[0]),NULL},
-    {"声音",g_audio_items,sizeof(g_audio_items)/sizeof(g_audio_items[0]),NULL}
+    {"声音",g_audio_items,sizeof(g_audio_items)/sizeof(g_audio_items[0]),NULL},
+    {"升级",NULL,0,update_ui_build}
 };
 
 typedef struct{
